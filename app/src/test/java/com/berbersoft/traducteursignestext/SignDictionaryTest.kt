@@ -104,4 +104,34 @@ class SignDictionaryTest {
         val fallback = SignDictionary.getVideoFileName("nonexistent word")
         assertEquals("nonexistentword", fallback)
     }
+
+    @Test
+    fun testFullAlphabetAndNumericAliasesAndDiacriticFallback() {
+        // Single-letter lookups for full alphabet a..z
+        for (ch in 'a'..'z') {
+            val single = SignDictionary.findSignByWord(ch.toString())
+            assertNotNull("Expected sign for letter '$ch'", single)
+            assertEquals("lettre $ch", single?.word)
+
+            val english = SignDictionary.findSignByWord("letter $ch")
+            assertEquals("lettre $ch", english?.word)
+        }
+
+        // Extended numeric aliases (11..100)
+        assertEquals("onze", SignDictionary.findSignByWord("11")?.word)
+        assertEquals("quinze", SignDictionary.findSignByWord("15")?.word)
+        assertEquals("vingt", SignDictionary.findSignByWord("20")?.word)
+        assertEquals("soixante-dix", SignDictionary.findSignByWord("70")?.word)
+        assertEquals("cent", SignDictionary.findSignByWord("100")?.word)
+
+        // Diacritic-insensitive fallback
+        assertEquals("ça va", SignDictionary.findSignByWord("ca va")?.word)
+        assertEquals("désolé", SignDictionary.findSignByWord("desole")?.word)
+        assertEquals("école", SignDictionary.findSignByWord("ecole")?.word)
+        assertEquals("s'il te plait", SignDictionary.findSignByWord("s'il te plaît")?.word)
+
+        // French conjunction "ou" should not falsely resolve to "où"
+        assertNull(SignDictionary.findSignByWord("ou"))
+        assertEquals("où", SignDictionary.findSignByWord("où")?.word)
+    }
 }

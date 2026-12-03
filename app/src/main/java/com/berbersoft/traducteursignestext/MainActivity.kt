@@ -588,7 +588,9 @@ fun MainScreen(
                             .fillMaxWidth()
                             .height(300.dp),
                         onClick = { 
-                                val intent = Intent(context, VoiceToSignActivity::class.java)
+                                val intent = Intent(context, VoiceToSignActivity::class.java).apply {
+                                    putExtra("language", language)
+                                }
                                 context.startActivity(intent)
                         }
                     ) {

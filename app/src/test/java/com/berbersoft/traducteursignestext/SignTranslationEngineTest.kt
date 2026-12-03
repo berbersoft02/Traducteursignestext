@@ -222,4 +222,20 @@ class SignTranslationEngineTest {
         player.restart()
         assertEquals(0, player.state.currentIndex)
     }
+
+    @Test
+    fun testSixWordCompoundPhraseAndTokenDuration() {
+        val result = SignTranslationEngine.translateSentence("Je suis content de te rencontrer !")
+        assertTrue(result.isSuccessful)
+        assertEquals(1, result.tokens.size)
+        assertEquals("je suis content de te rencontrer", result.tokens[0].signWord.word)
+        assertEquals(MatchType.COMPOUND_PHRASE, result.tokens[0].matchType)
+
+        val player = SignTranslationEngine.createPlayer(result, speed = 1.0f)
+        val token = player.currentToken!!
+        assertEquals(3500L, player.getTokenDurationMs(token))
+
+        player.setSpeed(2.0f)
+        assertEquals(1750L, player.getTokenDurationMs(token))
+    }
 }

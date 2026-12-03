@@ -28,7 +28,7 @@ data class SignToken(
  */
 data class TranslationOptions(
     val enableFingerspellingFallback: Boolean = true,
-    val maxCompoundPhraseWordLength: Int = 5,
+    val maxCompoundPhraseWordLength: Int = 6,
     val filterPunctuation: Boolean = true,
     val preservePunctuationInTokens: Boolean = false
 )
@@ -167,6 +167,22 @@ class SignSequencePlayer(
     }
 
     /**
+     * Returns the playback duration in milliseconds for a single sign token, adjusted for speed.
+     */
+    fun getTokenDurationMs(
+        token: SignToken,
+        baseStaticDurationMs: Long = 2000L,
+        baseVideoDurationMs: Long = 3500L
+    ): Long {
+        val baseMs = if (SignDictionary.hasVideo(token.signWord.word)) {
+            baseVideoDurationMs
+        } else {
+            baseStaticDurationMs
+        }
+        return (baseMs / state.speed).toLong().coerceAtLeast(400L)
+    }
+
+    /**
      * Estimates total duration in milliseconds considering static vs video signs and playback speed.
      */
     fun getEstimatedDurationMs(
@@ -174,14 +190,9 @@ class SignSequencePlayer(
         baseVideoDurationMs: Long = 3500L
     ): Long {
         if (tokens.isEmpty()) return 0L
-        val totalMs = tokens.sumOf { token ->
-            if (SignDictionary.hasVideo(token.signWord.word)) {
-                baseVideoDurationMs
-            } else {
-                baseStaticDurationMs
-            }
+        return tokens.sumOf { token ->
+            getTokenDurationMs(token, baseStaticDurationMs, baseVideoDurationMs)
         }
-        return (totalMs / state.speed).toLong()
     }
 }
 

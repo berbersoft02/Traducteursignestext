@@ -1,6 +1,8 @@
 package com.berbersoft.traducteursignestext
 
 import androidx.compose.ui.graphics.Color
+import java.text.Normalizer
+import java.util.Locale
 import kotlin.random.Random
 
 import com.berbersoft.traducteursignestext.R
@@ -216,17 +218,53 @@ object SignDictionary {
         SignWord("ça suffit", R.drawable.logo_app, "Ça suffit", SignCategory.BASIC),
     )
 
+    private fun stripDiacritics(input: String): String {
+        val normalized = Normalizer.normalize(input, Normalizer.Form.NFD)
+        return normalized.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+    }
+
+    private fun findLetterSign(wordLower: String): SignWord? {
+        val singleChar = when {
+            wordLower.length == 1 && wordLower[0] in 'a'..'z' -> wordLower[0]
+            wordLower.startsWith("lettre ") && wordLower.length == 8 && wordLower[7] in 'a'..'z' -> wordLower[7]
+            wordLower.startsWith("letter ") && wordLower.length == 8 && wordLower[7] in 'a'..'z' -> wordLower[7]
+            wordLower.startsWith("حرف ") && wordLower.length == 5 -> when (wordLower[4]) {
+                'أ' -> 'a'
+                'ب' -> 'b'
+                'ت' -> 'c'
+                in 'a'..'z' -> wordLower[4]
+                else -> null
+            }
+            else -> null
+        } ?: return null
+        val targetWord = "lettre $singleChar"
+        return words.find { it.word == targetWord }
+    }
+
     fun findSignByWord(word: String): SignWord? {
-        val wordLower = word.lowercase().trim()
-        
+        val wordLower = word.lowercase(Locale.ROOT).trim()
+        if (wordLower.isEmpty()) return null
+
+        findLetterSign(wordLower)?.let { return it }
+
+        val directMatch = findSignExactOrSynonym(wordLower)
+        if (directMatch != null) return directMatch
+
+        // Fallback accent-insensitive (ex: "ca va" -> "ça va", "desole" -> "désolé", "s'il te plait" / "s'il te plaît")
+        // Exclut "ou" pour éviter la confusion avec la conjonction française "ou" vs "où"
+        val asciiLower = stripDiacritics(wordLower)
+        if (wordLower != "ou") {
+            if (asciiLower != wordLower) {
+                findSignExactOrSynonym(asciiLower)?.let { return it }
+            }
+            return words.find { stripDiacritics(it.word.lowercase(Locale.ROOT)) == asciiLower }
+        }
+        return null
+    }
+
+    private fun findSignExactOrSynonym(wordLower: String): SignWord? {
         return words.find { signWord ->
             when (wordLower) {
-                // ALPHABET
-                "a", "lettre a", "letter a", "حرف أ", "حرف a" -> signWord.word == "lettre a"
-                "b", "lettre b", "letter b", "حرف ب", "حرف b" -> signWord.word == "lettre b"
-                "c", "lettre c", "letter c", "حرف ت", "حرف c" -> signWord.word == "lettre c"
-                // ... (je pourrais continuer pour tout l'alphabet mais c'est long, je fais les principaux)
-                
                 // JOURS DE LA SEMAINE
                 "lundi", "monday", "الاثنين", "الإثنين" -> signWord.word == "lundi"
                 "mardi", "tuesday", "الثلاثاء" -> signWord.word == "mardi"
@@ -237,12 +275,12 @@ object SignDictionary {
                 "dimanche", "sunday", "الأحد" -> signWord.word == "dimanche"
 
                 // SALUTATIONS
-                "bonjour", "salut", "coucou", "hello", "hi", "good morning", "greetings", 
+                "bonjour", "salut", "coucou", "hello", "hi", "good morning", "greetings",
                 "مرحبا", "أهلا", "السلام عليكم", "صباح الخير" -> signWord.word == "bonjour"
-                
-                "au revoir", "bye", "goodbye", "see you", "ciao", "à plus", 
+
+                "au revoir", "bye", "goodbye", "see you", "ciao", "à plus", "a plus",
                 "مع السلامة", "إلى اللقاء", "وداعا" -> signWord.word == "au revoir"
-                
+
                 "bonsoir", "good evening", "مساء الخير" -> signWord.word == "bonsoir"
                 "bonne nuit", "good night", "تصبح على خير", "ليلة سعيدة" -> signWord.word == "bonne nuit"
                 "bienvenue", "welcome", "أهلا وسهلا" -> signWord.word == "bienvenue"
@@ -252,14 +290,14 @@ object SignDictionary {
                 "merci", "thanks", "thank you", "شكرا", "أشكرك" -> signWord.word == "merci"
                 "de rien", "you're welcome", "no problem", "عفوا", "لا شكر على واجب" -> signWord.word == "de rien"
                 "pardon", "excuse me", "sorry", "عذرا", "آسف", "أعتذر" -> signWord.word == "pardon"
-                "désolé", "je suis désolé", "i am sorry", "so sorry", "أنا آسف" -> signWord.word == "désolé"
-                "s'il te plait", "s'il vous plait", "please", "من فضلك", "رجاء" -> signWord.word == "s'il te plait"
+                "désolé", "desole", "je suis désolé", "je suis desole", "i am sorry", "so sorry", "أنا آسف" -> signWord.word == "désolé"
+                "s'il te plait", "s'il te plaît", "s'il vous plait", "s'il vous plaît", "please", "من فضلك", "رجاء" -> signWord.word == "s'il te plait"
                 "oui", "yes", "yep", "yeah", "نعم", "أجل", "صحيح" -> signWord.word == "oui"
                 "non", "no", "nope", "لا", "كلا" -> signWord.word == "non"
                 "bravo", "congratulations", "well done", "أحسنت", "مبروك", "ممتاز" -> signWord.word == "bravo"
-                
+
                 // QUESTIONS
-                "ça va", "comment ça va", "how are you", "how are you doing", "كيف حالك", "كيف الحال" -> signWord.word == "ça va"
+                "ça va", "ca va", "comment ça va", "comment ca va", "how are you", "how are you doing", "كيف حالك", "كيف الحال" -> signWord.word == "ça va"
                 "où", "where", "أين", "فين" -> signWord.word == "où"
                 "quand", "when", "متى" -> signWord.word == "quand"
                 "comment", "how", "كيف" -> signWord.word == "comment"
@@ -272,49 +310,49 @@ object SignDictionary {
                 "qu'est-ce que tu fais", "what are you doing", "maza taf3al", "ماذا تفعل" -> signWord.word == "qu'est-ce que tu fais"
 
                 // FAMILLE
-                "papa", "père", "dad", "father", "daddy", "أب", "أبي", "بابا" -> signWord.word == "papa"
-                "maman", "mère", "mom", "mother", "mommy", "أم", "أمي", "ماما" -> signWord.word == "maman"
-                "frère", "brother", "bro", "أخ", "أخي" -> signWord.word == "frère"
-                "soeur", "sister", "sis", "أخت", "أختي" -> signWord.word == "soeur"
+                "papa", "père", "pere", "dad", "father", "daddy", "أب", "أبي", "بابا" -> signWord.word == "papa"
+                "maman", "mère", "mere", "mom", "mother", "mommy", "أم", "أمي", "ماما" -> signWord.word == "maman"
+                "frère", "frere", "brother", "bro", "أخ", "أخي" -> signWord.word == "frère"
+                "soeur", "sœur", "sister", "sis", "أخت", "أختي" -> signWord.word == "soeur"
                 "enfant", "child", "kid", "طفل", "ولد" -> signWord.word == "enfant"
                 "homme", "man", "male", "رجل" -> signWord.word == "homme"
                 "femme", "woman", "female", "lady", "امرأة", "سيدة" -> signWord.word == "femme"
                 "adolescent", "teenager", "teen", "مراهق", "شاب" -> signWord.word == "adolescent"
-                
+
                 // ACTIONS & BESOINS
                 "manger", "eat", "eating", "food", "أكل", "طعام" -> signWord.word == "manger"
                 "boire", "drink", "drinking", "water", "شرب", "ماء" -> signWord.word == "boire"
                 "dormir", "sleep", "sleeping", "bed", "نوم", "أنام" -> signWord.word == "dormir"
                 "travailler", "travail", "work", "job", "working", "عمل", "شغل" -> signWord.word == "travail"
-                "étudier", "apprendre", "learn", "study", "learning", "تعلم", "دراسة" -> signWord.word == "apprendre"
+                "étudier", "etudier", "apprendre", "learn", "study", "learning", "تعلم", "دراسة" -> signWord.word == "apprendre"
                 "comprendre", "understand", "understood", "فهم", "أفهم" -> signWord.word == "comprendre"
                 "danser", "dance", "dancing", "رقص" -> signWord.word == "danser"
                 "chanter", "sing", "singing", "غناء", "يغني" -> signWord.word == "chanter"
                 "marcher", "walk", "walking", "مشي", "يمشي" -> signWord.word == "marcher"
                 "sauter", "jump", "jumping", "قفز", "يقفز" -> signWord.word == "sauter"
-                
+
                 // ÉMOTIONS
                 "content", "heureux", "happy", "glad", "joy", "سعيد", "فرحان", "مسرور" -> signWord.word == "content"
                 "triste", "sad", "unhappy", "depressed", "حزين", "زعلان" -> signWord.word == "triste"
-                "fâché", "colère", "angry", "mad", "غاضب", "زعلان" -> signWord.word == "fâché"
-                "fatigué", "tired", "exhausted", "sleepy", "تعبان", "مرهق" -> signWord.word == "fatigué"
+                "fâché", "fache", "colère", "colere", "angry", "mad", "غاضب", "زعلان" -> signWord.word == "fâché"
+                "fatigué", "fatigue", "tired", "exhausted", "sleepy", "تعبان", "مرهق" -> signWord.word == "fatigué"
                 "amour", "je t'aime", "love", "i love you", "حب", "أحبك" -> signWord.word == "amour"
                 "peur", "danger", "scared", "fear", "dangerous", "خائف", "خطر", "خوف" -> signWord.word == "danger"
-                
+
                 // DIVERS
                 "maison", "home", "house", "منزل", "بيت", "دار" -> signWord.word == "maison"
-                "école", "school", "education", "مدرسة" -> signWord.word == "école"
+                "école", "ecole", "school", "education", "مدرسة" -> signWord.word == "école"
                 "toilettes", "toilet", "wc", "bathroom", "restroom", "حمام", "مرحاض", "تواليت" -> signWord.word == "toilettes"
                 "urgence", "emergency", "help", "aide", "طوارئ", "نجدة", "مساعدة" -> signWord.word == "urgence"
-                "médecin", "docteur", "doctor", "medic", "طبيب", "دكتور" -> signWord.word == "médecin"
+                "médecin", "medecin", "docteur", "doctor", "medic", "طبيب", "دكتور" -> signWord.word == "médecin"
                 "pharmacie", "pharmacy", "drugstore", "صيدلية" -> signWord.word == "pharmacie"
                 "restaurant", "bistrot", "diner", "مطعم" -> signWord.word == "restaurant"
                 "taxi", "cab", "تاكسي", "سيارة أجرة" -> signWord.word == "taxi"
-                "téléphone", "phone", "call", "mobile", "هاتف", "تليفون", "موبايل" -> signWord.word == "téléphone"
+                "téléphone", "telephone", "phone", "call", "mobile", "هاتف", "تليفون", "موبايل" -> signWord.word == "téléphone"
                 "fleur", "flower", "rose", "زهرة", "وردة" -> signWord.word == "fleur"
                 "vache", "cow", "بقرة" -> signWord.word == "vache"
                 "verre", "glass", "cup", "كأس", "كوب" -> signWord.word == "verre"
-                
+
                 // NOMBRES
                 "0", "zéro", "zero", "null", "صفر" -> signWord.word == "zéro"
                 "1", "un", "one", "واحد" -> signWord.word == "un"
@@ -327,7 +365,24 @@ object SignDictionary {
                 "8", "huit", "eight", "ثمانية" -> signWord.word == "huit"
                 "9", "neuf", "nine", "تسعة" -> signWord.word == "neuf"
                 "10", "dix", "ten", "عشرة" -> signWord.word == "dix"
-                
+                "11", "onze", "eleven" -> signWord.word == "onze"
+                "12", "douze", "twelve" -> signWord.word == "douze"
+                "13", "treize", "thirteen" -> signWord.word == "treize"
+                "14", "quatorze", "fourteen" -> signWord.word == "quatorze"
+                "15", "quinze", "fifteen" -> signWord.word == "quinze"
+                "16", "seize", "sixteen" -> signWord.word == "seize"
+                "17", "dix-sept", "seventeen" -> signWord.word == "dix-sept"
+                "18", "dix-huit", "eighteen" -> signWord.word == "dix-huit"
+                "19", "dix-neuf", "nineteen" -> signWord.word == "dix-neuf"
+                "20", "vingt", "twenty" -> signWord.word == "vingt"
+                "40", "quarante", "forty" -> signWord.word == "quarante"
+                "50", "cinquante", "fifty" -> signWord.word == "cinquante"
+                "60", "soixante", "sixty" -> signWord.word == "soixante"
+                "70", "soixante-dix", "seventy" -> signWord.word == "soixante-dix"
+                "80", "quatre-vingts", "quatre-vingt", "eighty" -> signWord.word == "quatre-vingts"
+                "90", "quatre-vingt-dix", "ninety" -> signWord.word == "quatre-vingt-dix"
+                "100", "cent", "hundred" -> signWord.word == "cent"
+
                 // EXPRESSIONS DIVERSES
                 "c'est bon", "it's good", "good", "okay", "fine", "jyyid", "jayyid", "bon", "tayyib", "جيد", "هذا جيد", "طيب", "تمام" -> signWord.word == "c'est bon"
                 "c'est dommage", "too bad", "what a pity", "pity", "shame", "lilasaf", "khasara", "للاسف", "خسارة", "يا للأسف" -> signWord.word == "c'est dommage"
@@ -337,8 +392,8 @@ object SignDictionary {
                 "inutile", "useless", "pointless", "ghayr mofid", "fadi", "ghayr nafi3", "غير مفيد", "بلا فائدة", "فاضي" -> signWord.word == "inutile"
                 "c'est pas juste", "it's not fair", "unfair", "not fair", "laysa adl", "mesh adel", "hagrah", "ليس عدلا", "ظلم", "مش عدل" -> signWord.word == "c'est pas juste"
                 "pas d'accord", "disagree", "i don't agree", "not agreed", "la awafiq", "mesh mowafiq", "rafid", "لا أوافق", "مش موافق", "معترض" -> signWord.word == "pas d'accord"
-                "c'est ça", "that's it", "exactly", "correct", "that's right", "hatha howa", "sah", "btadb", "هذا هو", "صح", "بالضبط", "هو ده" -> signWord.word == "c'est ça"
-                "ça suffit", "that's enough", "enough", "stop", "yakfi", "khalas", "barakat", "كفى", "خلاص", "يكفي", "بس" -> signWord.word == "ça suffit"
+                "c'est ça", "c'est ca", "that's it", "exactly", "correct", "that's right", "hatha howa", "sah", "btadb", "هذا هو", "صح", "بالضبط", "هو ده" -> signWord.word == "c'est ça"
+                "ça suffit", "ca suffit", "that's enough", "enough", "stop", "yakfi", "khalas", "barakat", "كفى", "خلاص", "يكفي", "بس" -> signWord.word == "ça suffit"
                 "meilleur", "best", "better", "the best", "afdal", "ahsan", "top", "أفضل", "أحسن", "الأفضل" -> signWord.word == "meilleur"
                 "tous les mois", "every month", "monthly", "each month", "koula chahr", "chahriya", "كل شهر", "شهريا" -> signWord.word == "tous les mois"
                 "parfait", "perfect", "great", "excellent", "momtaz", "raie", "tamam", "ممتاز", "رائع", "تمام", "هايل" -> signWord.word == "parfait"
