@@ -178,20 +178,16 @@ object SignDictionary {
         SignWord("maison", R.drawable.logo_app, "Maison en LSF", SignCategory.BASIC),
         SignWord("poser une question", R.drawable.logo_app, "Poser une question en LSF", SignCategory.QUESTIONS),
         SignWord("ça me fait plaisir", R.drawable.logo_app, "Ça me fait plaisir en LSF", SignCategory.BASIC),
-        SignWord("ça va", R.drawable.logo_app, "Ça va? en LSF", SignCategory.QUESTIONS),
         SignWord("combien", R.drawable.logo_app, "Combien? en LSF", SignCategory.QUESTIONS),
-        SignWord("comment", R.drawable.logo_app, "Comment? en LSF", SignCategory.QUESTIONS),
         SignWord("j'ai compris", R.drawable.logo_app, "J'ai compris en LSF", SignCategory.BASIC),
         SignWord("je n'ai pas compris", R.drawable.logo_app, "Je n'ai pas compris en LSF", SignCategory.BASIC),
         SignWord("je suis content de te rencontrer", R.drawable.logo_app, "Je suis content de te rencontrer en LSF", SignCategory.BASIC),
         SignWord("je suis désolé", R.drawable.logo_app, "Je suis désolé en LSF", SignCategory.BASIC),
         SignWord("je t'accompagne", R.drawable.logo_app, "Je t'accompagne? en LSF", SignCategory.QUESTIONS),
         SignWord("merci pour ton aide", R.drawable.logo_app, "Merci pour ton aide en LSF", SignCategory.BASIC),
-        SignWord("où", R.drawable.logo_app, "Où? en LSF", SignCategory.QUESTIONS),
         SignWord("pardon", R.drawable.logo_app, "Pardon, je m'excuse en LSF", SignCategory.BASIC),
         SignWord("pourquoi", R.drawable.logo_app, "Pourquoi? en LSF", SignCategory.QUESTIONS),
         SignWord("pourquoi faire", R.drawable.logo_app, "Pourquoi faire? en LSF", SignCategory.QUESTIONS),
-        SignWord("quand", R.drawable.logo_app, "Quand? en LSF", SignCategory.QUESTIONS),
         SignWord("que faire", R.drawable.logo_app, "Que faire? en LSF", SignCategory.QUESTIONS),
         SignWord("qu'est-ce que tu fais", R.drawable.logo_app, "Qu'est-ce que tu fais? en LSF", SignCategory.QUESTIONS),
         SignWord("quelle heure est-il", R.drawable.logo_app, "Quelle heure est-il? en LSF", SignCategory.QUESTIONS),
@@ -216,6 +212,7 @@ object SignDictionary {
         SignWord("ce n'est pas bon", R.drawable.logo_app, "Ce n'est pas bon", SignCategory.BASIC),
         SignWord("c'est bon", R.drawable.logo_app, "C'est bon", SignCategory.BASIC),
         SignWord("ça suffit", R.drawable.logo_app, "Ça suffit", SignCategory.BASIC),
+        SignWord("ça ne fait rien", R.drawable.logo_app, "Ça ne fait rien en LSF", SignCategory.BASIC),
     )
 
     private fun stripDiacritics(input: String): String {
@@ -398,8 +395,9 @@ object SignDictionary {
                 "tous les mois", "every month", "monthly", "each month", "koula chahr", "chahriya", "كل شهر", "شهريا" -> signWord.word == "tous les mois"
                 "parfait", "perfect", "great", "excellent", "momtaz", "raie", "tamam", "ممتاز", "رائع", "تمام", "هايل" -> signWord.word == "parfait"
                 "c'est long", "it's long", "too long", "long", "tawil", "taweel", "tiwil", "طويل", "هذا طويل" -> signWord.word == "c'est long"
-                "pas bon", "ce n'est pas bon", "not good", "bad", "no good", "laysa jayyid", "mesh helw", "khayb", "ليس جيدا", "سيء", "مش حلو", "خايب" -> signWord.word == "pas bon"
-                "ce n'est pas bon" -> signWord.word == "ce n'est pas bon" // Redondance gérée par la ligne du dessus mais gardée pour sûreté
+                "pas bon", "not good", "bad", "no good", "laysa jayyid", "mesh helw", "khayb", "ليس جيدا", "سيء", "مش حلو", "خايب" -> signWord.word == "pas bon"
+                "ce n'est pas bon", "this is not good", "it's not good", "it is not good" -> signWord.word == "ce n'est pas bon"
+                "ça ne fait rien", "ca ne fait rien", "never mind", "nevermind", "no worries", "it doesn't matter", "لا بأس" -> signWord.word == "ça ne fait rien"
 
                 // Par défaut, vérifie si le mot correspond exactement (pour les cas simples)
                 else -> signWord.word.equals(wordLower, ignoreCase = true)
@@ -409,6 +407,45 @@ object SignDictionary {
 
     fun getWordsByCategory(category: SignCategory): List<SignWord> {
         return words.filter { it.category == category }
+    }
+
+    /**
+     * Searches signs by text query (diacritic-insensitive, including synonyms),
+     * optional category, and optional video availability filter.
+     */
+    fun searchSigns(
+        query: String = "",
+        category: SignCategory? = null,
+        videoOnly: Boolean = false
+    ): List<SignWord> {
+        val baseList = words.asSequence()
+            .filter { category == null || it.category == category }
+            .filter { !videoOnly || hasVideo(it.word) }
+            .distinctBy { it.word }
+            .toList()
+
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return baseList
+
+        val normalizedQuery = stripDiacritics(trimmed.lowercase(Locale.ROOT))
+        val synonymMatch = findSignByWord(trimmed)?.takeIf { match ->
+            (category == null || match.category == category) && (!videoOnly || hasVideo(match.word))
+        }
+
+        val textMatches = baseList.filter { sign ->
+            val wordNormalized = stripDiacritics(sign.word.lowercase(Locale.ROOT))
+            val descNormalized = stripDiacritics(sign.description.lowercase(Locale.ROOT))
+            wordNormalized.contains(normalizedQuery) || descNormalized.contains(normalizedQuery)
+        }
+
+        return buildList {
+            if (synonymMatch != null) add(synonymMatch)
+            for (match in textMatches) {
+                if (none { it.word == match.word }) {
+                    add(match)
+                }
+            }
+        }
     }
 
     // Liste des mots qui utilisent des vidéos
@@ -467,7 +504,8 @@ object SignDictionary {
         "pas bon",
         "ce n'est pas bon",
         "c'est bon",
-        "ça suffit"
+        "ça suffit",
+        "ça ne fait rien"
     )
 
     // Fonction pour vérifier si un mot a une vidéo
@@ -553,6 +591,7 @@ object SignDictionary {
             "ce n'est pas bon" -> "cenestpasbon"
             "c'est bon" -> "cestbon"
             "ça suffit" -> "casuffit"
+            "ça ne fait rien" -> "canefaitrien"
             else -> word.lowercase().filter { it.isLetterOrDigit() }
         }
     }

@@ -148,4 +148,62 @@ class VoiceToSignControllerTest {
         assertNull(controller.uiState.currentToken)
         assertNull(controller.uiState.errorMessage)
     }
+
+    @Test
+    fun testRecentHistoryDeduplicationAndCap() {
+        val controller = VoiceToSignController()
+        for (i in 1..10) {
+            controller.translateInput("mot$i", autoPlay = false)
+        }
+        assertEquals(8, controller.uiState.recentQueries.size)
+        assertEquals("mot10", controller.uiState.recentQueries.first())
+
+        // Re-translating an existing item moves it to the front without duplicating
+        controller.selectFromHistory("mot5")
+        assertEquals(8, controller.uiState.recentQueries.size)
+        assertEquals("mot5", controller.uiState.recentQueries.first())
+
+        controller.clearHistory()
+        assertTrue(controller.uiState.recentQueries.isEmpty())
+    }
+
+    @Test
+    fun testDictionaryExplorerFilteringAndSelection() {
+        val controller = VoiceToSignController()
+        controller.openDictionary()
+        assertTrue(controller.uiState.isDictionaryOpen)
+        assertTrue(controller.uiState.dictionaryResults.isNotEmpty())
+
+        controller.setDictionaryCategory(SignCategory.QUESTIONS)
+        controller.toggleVideoOnlyFilter()
+        assertTrue(
+            controller.uiState.dictionaryResults.all {
+                it.category == SignCategory.QUESTIONS && SignDictionary.hasVideo(it.word)
+            }
+        )
+
+        controller.setDictionaryQuery("pourquoi")
+        val target = controller.uiState.dictionaryResults.first { it.word == "pourquoi" }
+        controller.selectDictionarySign(target)
+
+        assertFalse(controller.uiState.isDictionaryOpen)
+        assertEquals("pourquoi", controller.uiState.currentWord?.word)
+        assertEquals(1, controller.uiState.totalTokens)
+        assertEquals(listOf("pourquoi"), controller.uiState.recentQueries)
+        assertEquals(3500L, controller.uiState.estimatedDurationMs)
+    }
+
+    @Test
+    fun testSingleTokenLoopIncrementsPlaybackTick() {
+        val controller = VoiceToSignController()
+        controller.toggleLoop()
+        controller.translateInput("bonjour", autoPlay = false)
+        controller.play()
+
+        val initialTick = controller.uiState.playbackTick
+        assertTrue(controller.onAutoAdvanceTick())
+        assertEquals(initialTick + 1L, controller.uiState.playbackTick)
+        assertTrue(controller.uiState.playerState.isPlaying)
+        assertEquals(0, controller.uiState.playerState.currentIndex)
+    }
 }

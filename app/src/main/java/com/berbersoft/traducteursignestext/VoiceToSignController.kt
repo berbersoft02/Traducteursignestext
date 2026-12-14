@@ -12,6 +12,14 @@ data class VoiceToSignUiState(
     val playerState: PlayerState = PlayerState(),
     val currentToken: SignToken? = null,
     val totalTokens: Int = 0,
+    val estimatedDurationMs: Long = 0L,
+    val playbackTick: Long = 0L,
+    val recentQueries: List<String> = emptyList(),
+    val isDictionaryOpen: Boolean = false,
+    val dictionaryQuery: String = "",
+    val selectedCategory: SignCategory? = null,
+    val videoOnlyFilter: Boolean = false,
+    val dictionaryResults: List<SignWord> = SignDictionary.searchSigns(),
     val errorMessage: String? = null
 ) {
     val hasSequence: Boolean get() = totalTokens > 0
@@ -116,10 +124,100 @@ class VoiceToSignController(
             inputText = trimmed,
             isListening = false,
             translationResult = result,
+            recentQueries = prependHistory(uiState.recentQueries, trimmed),
             errorMessage = null
         )
         syncPlayerState()
         return result
+    }
+
+    fun selectFromHistory(query: String): TranslationResult? {
+        return translateInput(query, autoPlay = true)
+    }
+
+    fun clearHistory() {
+        uiState = uiState.copy(recentQueries = emptyList())
+    }
+
+    fun openDictionary() {
+        uiState = uiState.copy(
+            isDictionaryOpen = true,
+            dictionaryResults = SignDictionary.searchSigns(
+                query = uiState.dictionaryQuery,
+                category = uiState.selectedCategory,
+                videoOnly = uiState.videoOnlyFilter
+            )
+        )
+    }
+
+    fun closeDictionary() {
+        uiState = uiState.copy(isDictionaryOpen = false)
+    }
+
+    fun setDictionaryQuery(query: String) {
+        uiState = uiState.copy(
+            dictionaryQuery = query,
+            dictionaryResults = SignDictionary.searchSigns(
+                query = query,
+                category = uiState.selectedCategory,
+                videoOnly = uiState.videoOnlyFilter
+            )
+        )
+    }
+
+    fun setDictionaryCategory(category: SignCategory?) {
+        uiState = uiState.copy(
+            selectedCategory = category,
+            dictionaryResults = SignDictionary.searchSigns(
+                query = uiState.dictionaryQuery,
+                category = category,
+                videoOnly = uiState.videoOnlyFilter
+            )
+        )
+    }
+
+    fun toggleVideoOnlyFilter() {
+        val nextVideoOnly = !uiState.videoOnlyFilter
+        uiState = uiState.copy(
+            videoOnlyFilter = nextVideoOnly,
+            dictionaryResults = SignDictionary.searchSigns(
+                query = uiState.dictionaryQuery,
+                category = uiState.selectedCategory,
+                videoOnly = nextVideoOnly
+            )
+        )
+    }
+
+    fun selectDictionarySign(signWord: SignWord) {
+        val token = SignToken(
+            sourceText = signWord.word,
+            signWord = signWord,
+            isFingerspelled = false,
+            matchType = MatchType.EXACT
+        )
+        val result = TranslationResult(
+            originalText = signWord.word,
+            normalizedText = signWord.word,
+            tokens = listOf(token),
+            unmatchedWords = emptyList(),
+            totalWordsCount = 1,
+            translatedWordsCount = 1
+        )
+        val newPlayer = SignTranslationEngine.createPlayer(
+            result = result,
+            isLooping = uiState.playerState.isLooping,
+            speed = uiState.playerState.speed
+        )
+        player = newPlayer
+        uiState = uiState.copy(
+            inputText = signWord.word,
+            isListening = false,
+            isDictionaryOpen = false,
+            translationResult = result,
+            recentQueries = prependHistory(uiState.recentQueries, signWord.word),
+            errorMessage = null
+        )
+        syncPlayerState()
     }
 
     fun play() {
@@ -216,6 +314,9 @@ class VoiceToSignController(
         val activePlayer = player ?: return false
         if (!activePlayer.state.isPlaying) return false
         val advanced = activePlayer.next()
+        if (advanced) {
+            uiState = uiState.copy(playbackTick = uiState.playbackTick + 1L)
+        }
         syncPlayerState()
         return advanced && activePlayer.state.isPlaying
     }
@@ -250,19 +351,33 @@ class VoiceToSignController(
         if (activePlayer == null) {
             uiState = uiState.copy(
                 currentToken = null,
-                totalTokens = 0
+                totalTokens = 0,
+                estimatedDurationMs = 0L
             )
         } else {
             uiState = uiState.copy(
                 playerState = activePlayer.state,
                 currentToken = activePlayer.currentToken,
-                totalTokens = activePlayer.size
+                totalTokens = activePlayer.size,
+                estimatedDurationMs = activePlayer.getEstimatedDurationMs()
             )
         }
     }
 
     companion object {
+        private const val MAX_HISTORY_SIZE = 8
         private val SUPPORTED_LANGUAGES = setOf("fr", "en", "ar", "kab")
+
+        private fun prependHistory(existing: List<String>, query: String): List<String> {
+            return (listOf(query) + existing.filterNot { it.equals(query, ignoreCase = true) })
+                .take(MAX_HISTORY_SIZE)
+        }
+
+        fun quickPhrases(language: String): List<String> = when (normalizeLanguage(language)) {
+            "en" -> listOf("Hello", "How are you", "Thank you", "Please", "I don't understand", "Goodbye")
+            "ar" -> listOf("مرحبا", "كيف حالك", "شكرا", "من فضلك", "لم أفهم", "مع السلامة")
+            else -> listOf("Bonjour", "Comment ça va ?", "Merci", "S'il te plaît", "Je n'ai pas compris", "Au revoir")
+        }
 
         fun normalizeLanguage(language: String): String {
             val normalized = language.lowercase().trim()

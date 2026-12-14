@@ -238,4 +238,25 @@ class SignTranslationEngineTest {
         player.setSpeed(2.0f)
         assertEquals(1750L, player.getTokenDurationMs(token))
     }
+
+    @Test
+    fun testFrenchElisionFallbackPreservesCompoundPhrases() {
+        val result = SignTranslationEngine.translateSentence("Aujourd'hui à l'école en cas d'urgence")
+        assertTrue(result.isSuccessful)
+
+        val resolvedWords = result.tokens.map { it.signWord.word }
+        assertTrue(resolvedWords.contains("aujourd'hui"))
+        assertTrue(resolvedWords.contains("école"))
+        assertTrue(resolvedWords.contains("urgence"))
+
+        val ecoleToken = result.tokens.first { it.signWord.word == "école" }
+        assertEquals(MatchType.SYNONYM, ecoleToken.matchType)
+        assertFalse(ecoleToken.isFingerspelled)
+
+        // Existing compound phrases with apostrophes must still match as COMPOUND_PHRASE
+        val ceNestPasBon = SignTranslationEngine.translateSentence("ce n'est pas bon")
+        assertEquals(1, ceNestPasBon.tokens.size)
+        assertEquals("ce n'est pas bon", ceNestPasBon.tokens.first().signWord.word)
+        assertEquals(MatchType.COMPOUND_PHRASE, ceNestPasBon.tokens.first().matchType)
+    }
 }
