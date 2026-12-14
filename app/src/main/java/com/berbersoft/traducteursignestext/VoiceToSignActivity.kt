@@ -39,7 +39,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,6 +50,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicNone
 import androidx.compose.material.icons.filled.Pause
@@ -55,17 +59,22 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -159,6 +168,9 @@ class VoiceToSignActivity : ComponentActivity() {
                     LaunchedEffect(
                         state.playerState.isPlaying,
                         state.playerState.currentIndex,
+                        state.playerState.speed,
+                        state.playerState.isLooping,
+                        state.playbackTick,
                         state.translationResult
                     ) {
                         if (state.playerState.isPlaying && state.hasSequence) {
@@ -213,7 +225,15 @@ class VoiceToSignActivity : ComponentActivity() {
                                 controller.play()
                             }
                         },
-                        onReset = { syncState { controller.reset() } }
+                        onReset = { syncState { controller.reset() } },
+                        onOpenDictionary = { syncState { controller.openDictionary() } },
+                        onCloseDictionary = { syncState { controller.closeDictionary() } },
+                        onDictionaryQueryChanged = { query -> syncState { controller.setDictionaryQuery(query) } },
+                        onDictionaryCategorySelected = { category -> syncState { controller.setDictionaryCategory(category) } },
+                        onToggleVideoOnly = { syncState { controller.toggleVideoOnlyFilter() } },
+                        onSelectDictionarySign = { sign -> syncState { controller.selectDictionarySign(sign) } },
+                        onSelectQuickPhrase = { phrase -> syncState { controller.selectFromHistory(phrase) } },
+                        onClearHistory = { syncState { controller.clearHistory() } }
                     )
                 }
             }
@@ -333,6 +353,7 @@ private fun localizedText(
     else -> fr
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VoiceToSignScreen(
     uiState: VoiceToSignUiState,
@@ -349,7 +370,15 @@ fun VoiceToSignScreen(
     onToggleLoop: () -> Unit = {},
     onCycleSpeed: () -> Unit = {},
     onRestart: () -> Unit = {},
-    onReset: () -> Unit
+    onReset: () -> Unit,
+    onOpenDictionary: () -> Unit = {},
+    onCloseDictionary: () -> Unit = {},
+    onDictionaryQueryChanged: (String) -> Unit = {},
+    onDictionaryCategorySelected: (SignCategory?) -> Unit = {},
+    onToggleVideoOnly: () -> Unit = {},
+    onSelectDictionarySign: (SignWord) -> Unit = {},
+    onSelectQuickPhrase: (String) -> Unit = {},
+    onClearHistory: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val currentTheme = ThemeHelper.getTheme(context)
@@ -397,7 +426,24 @@ fun VoiceToSignScreen(
                     LanguageChip("AR", "ar", uiState.selectedLanguage, onLanguageSelected)
                 }
 
-                Spacer(modifier = Modifier.size(40.dp))
+                IconButton(
+                    onClick = onOpenDictionary,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(Color.White.copy(alpha = 0.1f), CircleShape)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MenuBook,
+                        contentDescription = localizedText(
+                            uiState.selectedLanguage,
+                            fr = "Dictionnaire des signes",
+                            en = "Sign dictionary",
+                            ar = "قاموس الإشارات",
+                            kab = "Amawal n yizamulen"
+                        ),
+                        tint = Color.White
+                    )
+                }
             }
 
             // Champ de saisie texte pour traduire une phrase sans micro
@@ -453,6 +499,73 @@ fun VoiceToSignScreen(
                 )
             )
 
+            Spacer(modifier = Modifier.height(8.dp))
+
+            val hasHistory = uiState.recentQueries.isNotEmpty()
+            val suggestionChips = if (hasHistory) {
+                uiState.recentQueries
+            } else {
+                VoiceToSignController.quickPhrases(uiState.selectedLanguage)
+            }
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(suggestionChips) { phrase ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                if (hasHistory) Color(0xFF1E88E5).copy(alpha = 0.22f)
+                                else Color.White.copy(alpha = 0.09f)
+                            )
+                            .border(
+                                1.dp,
+                                if (hasHistory) Color(0xFF64B5F6).copy(alpha = 0.45f)
+                                else Color.White.copy(alpha = 0.18f),
+                                RoundedCornerShape(16.dp)
+                            )
+                            .clickable {
+                                keyboardController?.hide()
+                                onSelectQuickPhrase(phrase)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = phrase,
+                            color = Color.White.copy(alpha = 0.92f),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (hasHistory) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color.White.copy(alpha = 0.08f))
+                                .clickable { onClearHistory() }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = localizedText(
+                                    uiState.selectedLanguage,
+                                    fr = "Effacer",
+                                    en = "Clear",
+                                    ar = "مسح",
+                                    kab = "Sfeḍ"
+                                ),
+                                color = Color.White.copy(alpha = 0.7f),
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(10.dp))
 
             // Zone principale avec effet de profondeur
@@ -484,8 +597,9 @@ fun VoiceToSignScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                val durationSec = String.format(java.util.Locale.ROOT, "%.1fs", uiState.estimatedDurationMs / 1000.0)
                                 Text(
-                                    text = "${playerState.currentIndex + 1} / ${tokens.size}",
+                                    text = "${playerState.currentIndex + 1} / ${tokens.size} • $durationSec",
                                     color = Color(0xFF90CAF9),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold
@@ -674,7 +788,269 @@ fun VoiceToSignScreen(
                 }
             }
         }
+
+        if (uiState.isDictionaryOpen) {
+            SignDictionarySheet(
+                language = uiState.selectedLanguage,
+                query = uiState.dictionaryQuery,
+                selectedCategory = uiState.selectedCategory,
+                videoOnly = uiState.videoOnlyFilter,
+                signs = uiState.dictionaryResults,
+                onQueryChanged = onDictionaryQueryChanged,
+                onCategorySelected = onDictionaryCategorySelected,
+                onToggleVideoOnly = onToggleVideoOnly,
+                onSelectSign = onSelectDictionarySign,
+                onDismiss = onCloseDictionary
+            )
+        }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SignDictionarySheet(
+    language: String,
+    query: String,
+    selectedCategory: SignCategory?,
+    videoOnly: Boolean,
+    signs: List<SignWord>,
+    onQueryChanged: (String) -> Unit,
+    onCategorySelected: (SignCategory?) -> Unit,
+    onToggleVideoOnly: () -> Unit,
+    onSelectSign: (SignWord) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color(0xFF141B3A),
+        contentColor = Color.White
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(520.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = localizedText(
+                        language,
+                        fr = "Dictionnaire des signes (${signs.size})",
+                        en = "Sign dictionary (${signs.size})",
+                        ar = "قاموس الإشارات (${signs.size})",
+                        kab = "Amawal n yizamulen (${signs.size})"
+                    ),
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = localizedText(language, "Fermer", "Close", "إغلاق", "Mdel"),
+                        tint = Color.White
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChanged,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                        tint = Color(0xFF90CAF9)
+                    )
+                },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { onQueryChanged("") }) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.7f)
+                            )
+                        }
+                    }
+                } else null,
+                placeholder = {
+                    Text(
+                        text = localizedText(
+                            language,
+                            fr = "Rechercher un mot ou une expression...",
+                            en = "Search a word or phrase...",
+                            ar = "ابحث عن كلمة أو عبارة...",
+                            kab = "Nadi awal neɣ tafyirt..."
+                        ),
+                        color = Color.White.copy(alpha = 0.55f)
+                    )
+                },
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = Color(0xFF64B5F6),
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.25f),
+                    focusedContainerColor = Color.White.copy(alpha = 0.08f),
+                    unfocusedContainerColor = Color.White.copy(alpha = 0.05f)
+                )
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                item {
+                    DictionaryFilterChip(
+                        label = localizedText(language, "Vidéo", "Video", "فيديو", "Avidyu"),
+                        selected = videoOnly,
+                        highlightColor = Color(0xFF26A69A),
+                        onClick = onToggleVideoOnly
+                    )
+                }
+                item {
+                    DictionaryFilterChip(
+                        label = localizedText(language, "Tout", "All", "الكل", "Meṛṛa"),
+                        selected = selectedCategory == null,
+                        onClick = { onCategorySelected(null) }
+                    )
+                }
+                items(SignCategory.entries) { category ->
+                    DictionaryFilterChip(
+                        label = categoryLabel(category, language),
+                        selected = selectedCategory == category,
+                        onClick = { onCategorySelected(category) }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (signs.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = localizedText(
+                            language,
+                            fr = "Aucun signe correspondant",
+                            en = "No matching signs found",
+                            ar = "لم يتم العثور على إشارات مطابقة",
+                            kab = "Ulac azamul i d-yemmezgen"
+                        ),
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 15.sp
+                    )
+                }
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    items(signs, key = { it.word }) { sign ->
+                        val hasVideo = SignDictionary.hasVideo(sign.word)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.07f))
+                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                                .clickable { onSelectSign(sign) }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = sign.word.replaceFirstChar { it.uppercase() },
+                                    color = Color.White,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = sign.description,
+                                    color = Color.White.copy(alpha = 0.7f),
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (hasVideo) {
+                                Icon(
+                                    imageVector = Icons.Default.Videocam,
+                                    contentDescription = "Vidéo LSF",
+                                    tint = Color(0xFF80CBC4),
+                                    modifier = Modifier
+                                        .padding(start = 8.dp)
+                                        .size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DictionaryFilterChip(
+    label: String,
+    selected: Boolean,
+    highlightColor: Color = Color(0xFF2196F3),
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (selected) highlightColor else Color.White.copy(alpha = 0.09f))
+            .border(
+                1.dp,
+                if (selected) Color.White.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.2f),
+                RoundedCornerShape(16.dp)
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+        )
+    }
+}
+
+private fun categoryLabel(category: SignCategory, language: String): String = when (category) {
+    SignCategory.BASIC -> localizedText(language, "Base", "Basic", "أساسي")
+    SignCategory.EMOTIONS -> localizedText(language, "Émotions", "Emotions", "مشاعر")
+    SignCategory.ACTIONS -> localizedText(language, "Actions", "Actions", "أفعال")
+    SignCategory.QUESTIONS -> localizedText(language, "Questions", "Questions", "أسئلة")
+    SignCategory.DAILY -> localizedText(language, "Quotidien", "Daily", "يومي")
+    SignCategory.NUMBERS -> localizedText(language, "Nombres", "Numbers", "أرقام")
+    SignCategory.EMERGENCY -> localizedText(language, "Urgence", "Emergency", "طوارئ")
+    SignCategory.DAYS -> localizedText(language, "Jours", "Days", "أيام")
+    SignCategory.ALPHABET -> localizedText(language, "Alphabet", "Alphabet", "أبجدية")
 }
 
 private fun matchTypeLabel(matchType: MatchType, language: String): String = when (matchType) {

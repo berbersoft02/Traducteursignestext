@@ -258,6 +258,33 @@ object SignTranslationEngine {
         return tokens
     }
 
+    private val FRENCH_ELISION_PREFIXES = listOf("qu'", "l'", "d'", "j'", "m'", "t'", "s'")
+
+    private fun findSingleWordSign(word: String): Pair<SignWord, MatchType>? {
+        val directSign = SignDictionary.findSignByWord(word)
+        if (directSign != null) {
+            val matchType = if (word.equals(directSign.word, ignoreCase = true)) {
+                MatchType.EXACT
+            } else {
+                MatchType.SYNONYM
+            }
+            return directSign to matchType
+        }
+
+        for (prefix in FRENCH_ELISION_PREFIXES) {
+            if (word.startsWith(prefix)) {
+                val remainder = word.removePrefix(prefix)
+                if (remainder.length >= 2) {
+                    val strippedSign = SignDictionary.findSignByWord(remainder)
+                    if (strippedSign != null) {
+                        return strippedSign to MatchType.SYNONYM
+                    }
+                }
+            }
+        }
+        return null
+    }
+
     /**
      * Translates a complete natural language sentence or voice utterance into a structured sequence of signs.
      */
@@ -321,16 +348,12 @@ object SignTranslationEngine {
 
             if (matchedPhrase) continue
 
-            // Single word lookup
+            // Single word lookup (with French elision fallback e.g. "l'école" -> "école")
             val singleWord = words[i]
-            val singleSign = SignDictionary.findSignByWord(singleWord)
+            val singleMatch = findSingleWordSign(singleWord)
 
-            if (singleSign != null) {
-                val matchType = if (singleWord.equals(singleSign.word, ignoreCase = true)) {
-                    MatchType.EXACT
-                } else {
-                    MatchType.SYNONYM
-                }
+            if (singleMatch != null) {
+                val (singleSign, matchType) = singleMatch
                 tokens.add(
                     SignToken(
                         sourceText = singleWord,

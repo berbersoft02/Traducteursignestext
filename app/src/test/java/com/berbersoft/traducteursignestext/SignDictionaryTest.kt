@@ -134,4 +134,45 @@ class SignDictionaryTest {
         assertNull(SignDictionary.findSignByWord("ou"))
         assertEquals("où", SignDictionary.findSignByWord("où")?.word)
     }
+
+    @Test
+    fun testShadowedPhraseAndNewlyMappedVideoSign() {
+        // "ce n'est pas bon" must resolve to its own entry rather than "pas bon"
+        val ceNestPasBon = SignDictionary.findSignByWord("ce n'est pas bon")
+        assertNotNull(ceNestPasBon)
+        assertEquals("ce n'est pas bon", ceNestPasBon?.word)
+        assertTrue(SignDictionary.hasVideo("ce n'est pas bon"))
+        assertEquals("cenestpasbon", SignDictionary.getVideoFileName("ce n'est pas bon"))
+
+        // "ça ne fait rien" maps to existing raw resource canefaitrien.mp4
+        val caNeFaitRien = SignDictionary.findSignByWord("ça ne fait rien")
+        assertNotNull(caNeFaitRien)
+        assertEquals("ça ne fait rien", caNeFaitRien?.word)
+        assertTrue(SignDictionary.hasVideo("ça ne fait rien"))
+        assertEquals("canefaitrien", SignDictionary.getVideoFileName("ça ne fait rien"))
+        assertEquals("ça ne fait rien", SignDictionary.findSignByWord("never mind")?.word)
+    }
+
+    @Test
+    fun testCategoryDeduplicationAndSearchSigns() {
+        val questions = SignDictionary.getWordsByCategory(SignCategory.QUESTIONS)
+        val distinctWords = questions.map { it.word }.distinct()
+        assertEquals(distinctWords.size, questions.size)
+
+        // Diacritic-insensitive search
+        val accentSearch = SignDictionary.searchSigns(query = "ecole")
+        assertTrue(accentSearch.any { it.word == "école" })
+
+        // Synonym-aware search ("hello" finds "bonjour")
+        val synonymSearch = SignDictionary.searchSigns(query = "hello")
+        assertEquals("bonjour", synonymSearch.firstOrNull()?.word)
+
+        // Category + videoOnly filtering
+        val videoQuestions = SignDictionary.searchSigns(
+            category = SignCategory.QUESTIONS,
+            videoOnly = true
+        )
+        assertTrue(videoQuestions.isNotEmpty())
+        assertTrue(videoQuestions.all { it.category == SignCategory.QUESTIONS && SignDictionary.hasVideo(it.word) })
+    }
 }
