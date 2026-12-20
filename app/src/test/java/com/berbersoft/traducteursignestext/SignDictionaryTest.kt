@@ -174,5 +174,38 @@ class SignDictionaryTest {
         )
         assertTrue(videoQuestions.isNotEmpty())
         assertTrue(videoQuestions.all { it.category == SignCategory.QUESTIONS && SignDictionary.hasVideo(it.word) })
+
+        // allowedWords filtering (used for favorites)
+        val filtered = SignDictionary.searchSigns(allowedWords = setOf("bonjour", "merci"))
+        assertEquals(listOf("bonjour", "merci"), filtered.map { it.word })
+    }
+
+    @Test
+    fun testUnshadowedVideoPhraseAndNewlyWiredEntries() {
+        // "je suis désolé" must resolve to its video entry instead of being shadowed by "désolé"
+        val sorryPhrase = SignDictionary.findSignByWord("je suis désolé")
+        assertNotNull(sorryPhrase)
+        assertEquals("je suis désolé", sorryPhrase?.word)
+        assertTrue(SignDictionary.hasVideo("je suis désolé"))
+        assertEquals("jesuisdesole", SignDictionary.getVideoFileName("je suis désolé"))
+
+        // Existing drawable assets and declared synonym targets
+        assertEquals("trente", SignDictionary.findSignByWord("30")?.word)
+        assertEquals("trente", SignDictionary.findSignByWord("thirty")?.word)
+        assertEquals("quel âge as-tu", SignDictionary.findSignByWord("how old are you")?.word)
+        assertEquals("où habites-tu", SignDictionary.findSignByWord("where do you live")?.word)
+        assertEquals("enchanté", SignDictionary.findSignByWord("nice to meet you")?.word)
+        assertEquals("pharmacie", SignDictionary.findSignByWord("pharmacy")?.word)
+        assertEquals("restaurant", SignDictionary.findSignByWord("restaurant")?.word)
+        assertEquals("taxi", SignDictionary.findSignByWord("cab")?.word)
+        assertEquals("téléphone", SignDictionary.findSignByWord("phone")?.word)
+
+        // Kabyle greetings and politeness synonyms
+        assertEquals("bonjour", SignDictionary.findSignByWord("azul")?.word)
+        assertEquals("merci", SignDictionary.findSignByWord("tanemmirt")?.word)
+        assertEquals("au revoir", SignDictionary.findSignByWord("ar tufat")?.word)
+        assertEquals("s'il te plait", SignDictionary.findSignByWord("ttxil-k")?.word)
+        assertEquals("ça va", SignDictionary.findSignByWord("amek tettiliḍ")?.word)
+        assertEquals("je n'ai pas compris", SignDictionary.findSignByWord("ur fhimeɣ ara")?.word)
     }
 }
