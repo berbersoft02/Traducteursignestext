@@ -259,4 +259,48 @@ class SignTranslationEngineTest {
         assertEquals("ce n'est pas bon", ceNestPasBon.tokens.first().signWord.word)
         assertEquals(MatchType.COMPOUND_PHRASE, ceNestPasBon.tokens.first().matchType)
     }
+
+    @Test
+    fun testCompoundNumberDecompositionInSentences() {
+        // 25 -> vingt + cinq
+        val twentyFive = SignTranslationEngine.translateSentence("25")
+        assertTrue(twentyFive.isSuccessful)
+        assertTrue(twentyFive.hasNumbers)
+        assertEquals(listOf("vingt", "cinq"), twentyFive.tokens.map { it.signWord.word })
+        assertTrue(twentyFive.tokens.all { it.matchType == MatchType.NUMBER })
+        assertEquals(1, twentyFive.totalWordsCount)
+        assertEquals(1, twentyFive.translatedWordsCount)
+
+        // 75 -> soixante + quinze (French base-20/60 structure)
+        val seventyFive = SignTranslationEngine.translateSentence("75")
+        assertEquals(listOf("soixante", "quinze"), seventyFive.tokens.map { it.signWord.word })
+
+        // 94 -> quatre-vingts + quatorze
+        val ninetyFour = SignTranslationEngine.translateSentence("94")
+        assertEquals(listOf("quatre-vingts", "quatorze"), ninetyFour.tokens.map { it.signWord.word })
+
+        // 235 -> deux + cent + trente + cinq
+        val twoThirtyFive = SignTranslationEngine.translateSentence("235")
+        assertEquals(listOf("deux", "cent", "trente", "cinq"), twoThirtyFive.tokens.map { it.signWord.word })
+
+        // Leading-zero or >= 1000 falls back to digit-by-digit signs
+        val code06 = SignTranslationEngine.translateSentence("06")
+        assertEquals(listOf("zéro", "six"), code06.tokens.map { it.signWord.word })
+
+        val year2026 = SignTranslationEngine.translateSentence("2026")
+        assertEquals(listOf("deux", "zéro", "deux", "six"), year2026.tokens.map { it.signWord.word })
+
+        // Sentence mixing words and compound number
+        val mixed = SignTranslationEngine.translateSentence("Bonjour merci 42")
+        assertTrue(mixed.isFullCoverage)
+        assertEquals(listOf("bonjour", "merci", "quarante", "deux"), mixed.tokens.map { it.signWord.word })
+
+        // Disabled number decomposition leaves 42 unmatched when fingerspelling is also disabled
+        val disabled = SignTranslationEngine.translateSentence(
+            "42",
+            TranslationOptions(enableFingerspellingFallback = false, enableNumberDecomposition = false)
+        )
+        assertFalse(disabled.isSuccessful)
+        assertEquals(listOf("42"), disabled.unmatchedWords)
+    }
 }

@@ -19,11 +19,14 @@ data class VoiceToSignUiState(
     val dictionaryQuery: String = "",
     val selectedCategory: SignCategory? = null,
     val videoOnlyFilter: Boolean = false,
+    val favoritesOnlyFilter: Boolean = false,
+    val favoriteSigns: Set<String> = emptySet(),
     val dictionaryResults: List<SignWord> = SignDictionary.searchSigns(),
     val errorMessage: String? = null
 ) {
     val hasSequence: Boolean get() = totalTokens > 0
     val currentWord: SignWord? get() = currentToken?.signWord
+    val isCurrentSignFavorite: Boolean get() = currentWord?.word in favoriteSigns
 }
 
 /**
@@ -32,12 +35,23 @@ data class VoiceToSignUiState(
  */
 class VoiceToSignController(
     initialLanguage: String = "fr",
-    private val options: TranslationOptions = TranslationOptions()
+    private val options: TranslationOptions = TranslationOptions(),
+    initialFavorites: Set<String> = emptySet(),
+    initialRecentQueries: List<String> = emptyList()
 ) {
     private var player: SignSequencePlayer? = null
 
     var uiState: VoiceToSignUiState = VoiceToSignUiState(
-        selectedLanguage = normalizeLanguage(initialLanguage)
+        selectedLanguage = normalizeLanguage(initialLanguage),
+        favoriteSigns = initialFavorites
+            .map { it.trim().lowercase(java.util.Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+            .toSet(),
+        recentQueries = initialRecentQueries
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase(java.util.Locale.ROOT) }
+            .take(MAX_HISTORY_SIZE)
     )
         private set
 
@@ -142,11 +156,7 @@ class VoiceToSignController(
     fun openDictionary() {
         uiState = uiState.copy(
             isDictionaryOpen = true,
-            dictionaryResults = SignDictionary.searchSigns(
-                query = uiState.dictionaryQuery,
-                category = uiState.selectedCategory,
-                videoOnly = uiState.videoOnlyFilter
-            )
+            dictionaryResults = queryDictionary()
         )
     }
 
@@ -157,22 +167,14 @@ class VoiceToSignController(
     fun setDictionaryQuery(query: String) {
         uiState = uiState.copy(
             dictionaryQuery = query,
-            dictionaryResults = SignDictionary.searchSigns(
-                query = query,
-                category = uiState.selectedCategory,
-                videoOnly = uiState.videoOnlyFilter
-            )
+            dictionaryResults = queryDictionary(query = query)
         )
     }
 
     fun setDictionaryCategory(category: SignCategory?) {
         uiState = uiState.copy(
             selectedCategory = category,
-            dictionaryResults = SignDictionary.searchSigns(
-                query = uiState.dictionaryQuery,
-                category = category,
-                videoOnly = uiState.videoOnlyFilter
-            )
+            dictionaryResults = queryDictionary(category = category)
         )
     }
 
@@ -180,11 +182,44 @@ class VoiceToSignController(
         val nextVideoOnly = !uiState.videoOnlyFilter
         uiState = uiState.copy(
             videoOnlyFilter = nextVideoOnly,
-            dictionaryResults = SignDictionary.searchSigns(
-                query = uiState.dictionaryQuery,
-                category = uiState.selectedCategory,
-                videoOnly = nextVideoOnly
-            )
+            dictionaryResults = queryDictionary(videoOnly = nextVideoOnly)
+        )
+    }
+
+    fun toggleFavoritesOnlyFilter() {
+        val nextFavoritesOnly = !uiState.favoritesOnlyFilter
+        uiState = uiState.copy(
+            favoritesOnlyFilter = nextFavoritesOnly,
+            dictionaryResults = queryDictionary(favoritesOnly = nextFavoritesOnly)
+        )
+    }
+
+    fun toggleFavoriteSign(word: String) {
+        val key = word.trim().lowercase(java.util.Locale.ROOT)
+        if (key.isEmpty()) return
+        val nextFavorites = if (key in uiState.favoriteSigns) {
+            uiState.favoriteSigns - key
+        } else {
+            uiState.favoriteSigns + key
+        }
+        uiState = uiState.copy(
+            favoriteSigns = nextFavorites,
+            dictionaryResults = queryDictionary(favorites = nextFavorites)
+        )
+    }
+
+    private fun queryDictionary(
+        query: String = uiState.dictionaryQuery,
+        category: SignCategory? = uiState.selectedCategory,
+        videoOnly: Boolean = uiState.videoOnlyFilter,
+        favoritesOnly: Boolean = uiState.favoritesOnlyFilter,
+        favorites: Set<String> = uiState.favoriteSigns
+    ): List<SignWord> {
+        return SignDictionary.searchSigns(
+            query = query,
+            category = category,
+            videoOnly = videoOnly,
+            allowedWords = if (favoritesOnly) favorites else null
         )
     }
 
@@ -376,6 +411,7 @@ class VoiceToSignController(
         fun quickPhrases(language: String): List<String> = when (normalizeLanguage(language)) {
             "en" -> listOf("Hello", "How are you", "Thank you", "Please", "I don't understand", "Goodbye")
             "ar" -> listOf("مرحبا", "كيف حالك", "شكرا", "من فضلك", "لم أفهم", "مع السلامة")
+            "kab" -> listOf("Azul", "Amek tettiliḍ", "Tanemmirt", "Ttxil-k", "Ur fhimeɣ ara", "Ar tufat")
             else -> listOf("Bonjour", "Comment ça va ?", "Merci", "S'il te plaît", "Je n'ai pas compris", "Au revoir")
         }
 

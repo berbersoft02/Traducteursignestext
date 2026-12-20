@@ -8,8 +8,9 @@ import java.util.Locale
  */
 enum class MatchType {
     EXACT,           // Matches SignWord.word directly
-    SYNONYM,         // Matched via multi-language synonym dictionary (FR, EN, AR)
+    SYNONYM,         // Matched via multi-language synonym dictionary (FR, EN, AR, KAB)
     COMPOUND_PHRASE, // Matched as a multi-word expression (e.g. "au revoir", "s'il te plait")
+    NUMBER,          // Decomposed numeric quantity into LSF number signs (e.g. 25 -> vingt + cinq)
     FINGERSPELLED    // Decomposed character-by-character into alphabet signs (dactylologie)
 }
 
@@ -28,6 +29,7 @@ data class SignToken(
  */
 data class TranslationOptions(
     val enableFingerspellingFallback: Boolean = true,
+    val enableNumberDecomposition: Boolean = true,
     val maxCompoundPhraseWordLength: Int = 6,
     val filterPunctuation: Boolean = true,
     val preservePunctuationInTokens: Boolean = false
@@ -51,6 +53,9 @@ data class TranslationResult(
 
     val hasFingerspelling: Boolean
         get() = tokens.any { it.isFingerspelled }
+
+    val hasNumbers: Boolean
+        get() = tokens.any { it.matchType == MatchType.NUMBER }
 
     val signWords: List<SignWord>
         get() = tokens.map { it.signWord }
@@ -258,6 +263,53 @@ object SignTranslationEngine {
         return tokens
     }
 
+    /**
+     * Decomposes numeric strings (e.g. "25", "145", "06") into LSF number sign tokens.
+     * Supports French compound structure for integers 0..999 and digit-by-digit fallback
+     * for larger numbers or leading-zero codes.
+     */
+    fun decomposeNumber(rawNumber: String): List<SignToken> {
+        val trimmed = rawNumber.trim()
+        if (trimmed.isEmpty() || !trimmed.all { it in '0'..'9' }) return emptyList()
+
+        val hasLeadingZero = trimmed.length > 1 && trimmed.startsWith('0')
+        val parsed = trimmed.toIntOrNull()
+        val parts: List<String> = if (!hasLeadingZero && parsed != null && parsed in 0..999) {
+            decomposeNumberParts(parsed).map { it.toString() }
+        } else {
+            trimmed.map { it.toString() }
+        }
+
+        return parts.mapNotNull { part ->
+            val sign = SignDictionary.findSignByWord(part) ?: return@mapNotNull null
+            SignToken(
+                sourceText = part,
+                signWord = sign,
+                isFingerspelled = false,
+                matchType = MatchType.NUMBER
+            )
+        }
+    }
+
+    private fun decomposeNumberParts(value: Int): List<Int> {
+        if (value < 0 || value > 999) return emptyList()
+        if (value >= 100) {
+            val hundreds = value / 100
+            val remainder = value % 100
+            return buildList {
+                if (hundreds > 1) add(hundreds)
+                add(100)
+                if (remainder > 0) addAll(decomposeNumberParts(remainder))
+            }
+        }
+        return when {
+            value <= 20 || value in setOf(30, 40, 50, 60, 70, 80, 90) -> listOf(value)
+            value in 71..79 -> listOf(60, value - 60)
+            value in 91..99 -> listOf(80, value - 80)
+            else -> listOf((value / 10) * 10, value % 10)
+        }
+    }
+
     private val FRENCH_ELISION_PREFIXES = listOf("qu'", "l'", "d'", "j'", "m'", "t'", "s'")
 
     private fun findSingleWordSign(word: String): Pair<SignWord, MatchType>? {
@@ -364,8 +416,16 @@ object SignTranslationEngine {
                 )
                 translatedCount++
             } else {
-                // Word not found directly
-                if (options.enableFingerspellingFallback) {
+                // Word not found directly: try numeric decomposition before fingerspelling fallback
+                val numberTokens = if (options.enableNumberDecomposition) {
+                    decomposeNumber(singleWord)
+                } else {
+                    emptyList()
+                }
+                if (numberTokens.isNotEmpty()) {
+                    tokens.addAll(numberTokens)
+                    translatedCount++
+                } else if (options.enableFingerspellingFallback) {
                     val fingerspelled = fingerspellWord(singleWord)
                     if (fingerspelled.isNotEmpty()) {
                         tokens.addAll(fingerspelled)

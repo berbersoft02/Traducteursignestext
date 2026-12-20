@@ -206,4 +206,36 @@ class VoiceToSignControllerTest {
         assertTrue(controller.uiState.playerState.isPlaying)
         assertEquals(0, controller.uiState.playerState.currentIndex)
     }
+
+    @Test
+    fun testFavoritesToggleFilteringAndInitialPersistence() {
+        val controller = VoiceToSignController(
+            initialLanguage = "kab",
+            initialFavorites = setOf("bonjour"),
+            initialRecentQueries = listOf("Azul", "Tanemmirt", "azul")
+        )
+        assertEquals(setOf("bonjour"), controller.uiState.favoriteSigns)
+        assertEquals(listOf("Azul", "Tanemmirt"), controller.uiState.recentQueries)
+
+        // Kabyle quick phrases translate cleanly
+        val kabPhrases = VoiceToSignController.quickPhrases("kab")
+        assertTrue(kabPhrases.contains("Azul"))
+        assertTrue(kabPhrases.contains("Tanemmirt"))
+
+        controller.translateInput("merci", autoPlay = false)
+        assertFalse(controller.uiState.isCurrentSignFavorite)
+
+        controller.toggleFavoriteSign("merci")
+        assertTrue(controller.uiState.isCurrentSignFavorite)
+        assertEquals(setOf("bonjour", "merci"), controller.uiState.favoriteSigns)
+
+        // Dictionary favorites filter returns only starred signs and updates live on untoggle
+        controller.openDictionary()
+        controller.toggleFavoritesOnlyFilter()
+        assertTrue(controller.uiState.favoritesOnlyFilter)
+        assertEquals(listOf("bonjour", "merci"), controller.uiState.dictionaryResults.map { it.word })
+
+        controller.toggleFavoriteSign("bonjour")
+        assertEquals(listOf("merci"), controller.uiState.dictionaryResults.map { it.word })
+    }
 }

@@ -1,7 +1,9 @@
 package com.berbersoft.traducteursignestext
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
@@ -62,6 +64,8 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -105,11 +109,13 @@ import com.berbersoft.traducteursignestext.ui.theme.DreamyBackground
 import com.berbersoft.traducteursignestext.ui.theme.TraducteursignestextTheme
 import com.berbersoft.traducteursignestext.utils.ThemeHelper
 import kotlinx.coroutines.delay
+import org.json.JSONArray
 import kotlin.random.Random
 
 class VoiceToSignActivity : ComponentActivity() {
     private var speechRecognizer: SpeechRecognizer? = null
     private lateinit var controller: VoiceToSignController
+    private lateinit var prefs: SharedPreferences
     private var uiState by mutableStateOf(VoiceToSignUiState())
 
     private val requestPermissionLauncher = registerForActivityResult(
@@ -137,7 +143,14 @@ class VoiceToSignActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         val appLanguage = intent?.getStringExtra("language") ?: "fr"
-        controller = VoiceToSignController(initialLanguage = appLanguage)
+        prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedFavorites = prefs.getStringSet(KEY_FAVORITES, emptySet()).orEmpty()
+        val savedHistory = decodeHistory(prefs.getString(KEY_HISTORY, null))
+        controller = VoiceToSignController(
+            initialLanguage = appLanguage,
+            initialFavorites = savedFavorites,
+            initialRecentQueries = savedHistory
+        )
 
         val speechAvailable = SpeechRecognizer.isRecognitionAvailable(this)
         controller.setSpeechAvailable(speechAvailable)
@@ -231,6 +244,8 @@ class VoiceToSignActivity : ComponentActivity() {
                         onDictionaryQueryChanged = { query -> syncState { controller.setDictionaryQuery(query) } },
                         onDictionaryCategorySelected = { category -> syncState { controller.setDictionaryCategory(category) } },
                         onToggleVideoOnly = { syncState { controller.toggleVideoOnlyFilter() } },
+                        onToggleFavoritesOnly = { syncState { controller.toggleFavoritesOnlyFilter() } },
+                        onToggleFavoriteSign = { word -> syncState { controller.toggleFavoriteSign(word) } },
                         onSelectDictionarySign = { sign -> syncState { controller.selectDictionarySign(sign) } },
                         onSelectQuickPhrase = { phrase -> syncState { controller.selectFromHistory(phrase) } },
                         onClearHistory = { syncState { controller.clearHistory() } }
@@ -290,9 +305,43 @@ class VoiceToSignActivity : ComponentActivity() {
     }
 
     private inline fun <T> syncState(block: () -> T): T {
+        val prevFavorites = controller.uiState.favoriteSigns
+        val prevHistory = controller.uiState.recentQueries
         val result = block()
-        uiState = controller.uiState
+        val nextState = controller.uiState
+        uiState = nextState
+        if (nextState.favoriteSigns != prevFavorites || nextState.recentQueries != prevHistory) {
+            prefs.edit()
+                .putStringSet(KEY_FAVORITES, nextState.favoriteSigns)
+                .putString(KEY_HISTORY, encodeHistory(nextState.recentQueries))
+                .apply()
+        }
         return result
+    }
+
+    companion object {
+        private const val PREFS_NAME = "voice_to_sign_prefs"
+        private const val KEY_FAVORITES = "favorite_signs"
+        private const val KEY_HISTORY = "recent_queries"
+
+        private fun encodeHistory(queries: List<String>): String {
+            return JSONArray(queries).toString()
+        }
+
+        private fun decodeHistory(raw: String?): List<String> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return try {
+                val arr = JSONArray(raw)
+                buildList(arr.length()) {
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optString(i, "").trim()
+                        if (item.isNotEmpty()) add(item)
+                    }
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
     }
 
     private fun checkPermissionAndStartListening() {
@@ -376,6 +425,8 @@ fun VoiceToSignScreen(
     onDictionaryQueryChanged: (String) -> Unit = {},
     onDictionaryCategorySelected: (SignCategory?) -> Unit = {},
     onToggleVideoOnly: () -> Unit = {},
+    onToggleFavoritesOnly: () -> Unit = {},
+    onToggleFavoriteSign: (String) -> Unit = {},
     onSelectDictionarySign: (SignWord) -> Unit = {},
     onSelectQuickPhrase: (String) -> Unit = {},
     onClearHistory: () -> Unit = {}
@@ -418,12 +469,13 @@ fun VoiceToSignScreen(
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     LanguageChip("FR", "fr", uiState.selectedLanguage, onLanguageSelected)
                     LanguageChip("EN", "en", uiState.selectedLanguage, onLanguageSelected)
                     LanguageChip("AR", "ar", uiState.selectedLanguage, onLanguageSelected)
+                    LanguageChip("KAB", "kab", uiState.selectedLanguage, onLanguageSelected)
                 }
 
                 IconButton(
@@ -606,7 +658,11 @@ fun VoiceToSignScreen(
                                 )
                                 Text(
                                     text = matchTypeLabel(currentToken.matchType, uiState.selectedLanguage),
-                                    color = if (currentToken.isFingerspelled) Color(0xFFFFD54F) else Color(0xFF80CBC4),
+                                    color = when {
+                                        currentToken.isFingerspelled -> Color(0xFFFFD54F)
+                                        currentToken.matchType == MatchType.NUMBER -> Color(0xFFCE93D8)
+                                        else -> Color(0xFF80CBC4)
+                                    },
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium
                                 )
@@ -650,15 +706,42 @@ fun VoiceToSignScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        Text(
-                            text = currentWord.word.uppercase(),
-                            color = Color.White,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = currentWord.word.uppercase(),
+                                color = Color.White,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            IconButton(
+                                onClick = { onToggleFavoriteSign(currentWord.word) },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (uiState.isCurrentSignFavorite) {
+                                        Icons.Default.Star
+                                    } else {
+                                        Icons.Default.StarBorder
+                                    },
+                                    contentDescription = localizedText(
+                                        uiState.selectedLanguage,
+                                        fr = "Ajouter aux favoris",
+                                        en = "Toggle favorite",
+                                        ar = "إضافة إلى المفضلة",
+                                        kab = "Rnu ɣer yimenyafen"
+                                    ),
+                                    tint = if (uiState.isCurrentSignFavorite) Color(0xFFFFD54F) else Color.White.copy(alpha = 0.7f)
+                                )
+                            }
+                        }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = currentWord.description,
@@ -686,6 +769,7 @@ fun VoiceToSignScreen(
                                                 when {
                                                     isCurrent -> Color(0xFF2196F3)
                                                     token.isFingerspelled -> Color(0xFFFFB300).copy(alpha = 0.22f)
+                                                    token.matchType == MatchType.NUMBER -> Color(0xFFAB47BC).copy(alpha = 0.25f)
                                                     else -> Color.White.copy(alpha = 0.12f)
                                                 }
                                             )
@@ -795,10 +879,14 @@ fun VoiceToSignScreen(
                 query = uiState.dictionaryQuery,
                 selectedCategory = uiState.selectedCategory,
                 videoOnly = uiState.videoOnlyFilter,
+                favoritesOnly = uiState.favoritesOnlyFilter,
+                favoriteSigns = uiState.favoriteSigns,
                 signs = uiState.dictionaryResults,
                 onQueryChanged = onDictionaryQueryChanged,
                 onCategorySelected = onDictionaryCategorySelected,
                 onToggleVideoOnly = onToggleVideoOnly,
+                onToggleFavoritesOnly = onToggleFavoritesOnly,
+                onToggleFavoriteSign = onToggleFavoriteSign,
                 onSelectSign = onSelectDictionarySign,
                 onDismiss = onCloseDictionary
             )
@@ -813,10 +901,14 @@ private fun SignDictionarySheet(
     query: String,
     selectedCategory: SignCategory?,
     videoOnly: Boolean,
+    favoritesOnly: Boolean,
+    favoriteSigns: Set<String>,
     signs: List<SignWord>,
     onQueryChanged: (String) -> Unit,
     onCategorySelected: (SignCategory?) -> Unit,
     onToggleVideoOnly: () -> Unit,
+    onToggleFavoritesOnly: () -> Unit,
+    onToggleFavoriteSign: (String) -> Unit,
     onSelectSign: (SignWord) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -915,6 +1007,14 @@ private fun SignDictionarySheet(
             ) {
                 item {
                     DictionaryFilterChip(
+                        label = localizedText(language, "Favoris", "Favorites", "المفضلة", "Imenyafen"),
+                        selected = favoritesOnly,
+                        highlightColor = Color(0xFFFFA000),
+                        onClick = onToggleFavoritesOnly
+                    )
+                }
+                item {
+                    DictionaryFilterChip(
                         label = localizedText(language, "Vidéo", "Video", "فيديو", "Avidyu"),
                         selected = videoOnly,
                         highlightColor = Color(0xFF26A69A),
@@ -967,6 +1067,7 @@ private fun SignDictionarySheet(
                 ) {
                     items(signs, key = { it.word }) { sign ->
                         val hasVideo = SignDictionary.hasVideo(sign.word)
+                        val isFavorite = sign.word in favoriteSigns
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -974,7 +1075,7 @@ private fun SignDictionarySheet(
                                 .background(Color.White.copy(alpha = 0.07f))
                                 .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
                                 .clickable { onSelectSign(sign) }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -1003,6 +1104,23 @@ private fun SignDictionarySheet(
                                     modifier = Modifier
                                         .padding(start = 8.dp)
                                         .size(20.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { onToggleFavoriteSign(sign.word) },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                                    contentDescription = localizedText(
+                                        language,
+                                        fr = "Favori",
+                                        en = "Favorite",
+                                        ar = "مفضلة",
+                                        kab = "Amenyaf"
+                                    ),
+                                    tint = if (isFavorite) Color(0xFFFFD54F) else Color.White.copy(alpha = 0.45f),
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
@@ -1042,22 +1160,23 @@ private fun DictionaryFilterChip(
 }
 
 private fun categoryLabel(category: SignCategory, language: String): String = when (category) {
-    SignCategory.BASIC -> localizedText(language, "Base", "Basic", "أساسي")
-    SignCategory.EMOTIONS -> localizedText(language, "Émotions", "Emotions", "مشاعر")
-    SignCategory.ACTIONS -> localizedText(language, "Actions", "Actions", "أفعال")
-    SignCategory.QUESTIONS -> localizedText(language, "Questions", "Questions", "أسئلة")
-    SignCategory.DAILY -> localizedText(language, "Quotidien", "Daily", "يومي")
-    SignCategory.NUMBERS -> localizedText(language, "Nombres", "Numbers", "أرقام")
-    SignCategory.EMERGENCY -> localizedText(language, "Urgence", "Emergency", "طوارئ")
-    SignCategory.DAYS -> localizedText(language, "Jours", "Days", "أيام")
-    SignCategory.ALPHABET -> localizedText(language, "Alphabet", "Alphabet", "أبجدية")
+    SignCategory.BASIC -> localizedText(language, "Base", "Basic", "أساسي", "Azadur")
+    SignCategory.EMOTIONS -> localizedText(language, "Émotions", "Emotions", "مشاعر", "Iḥulfan")
+    SignCategory.ACTIONS -> localizedText(language, "Actions", "Actions", "أفعال", "Tigawin")
+    SignCategory.QUESTIONS -> localizedText(language, "Questions", "Questions", "أسئلة", "Isteqsiyen")
+    SignCategory.DAILY -> localizedText(language, "Quotidien", "Daily", "يومي", "Yal ass")
+    SignCategory.NUMBERS -> localizedText(language, "Nombres", "Numbers", "أرقام", "Imḍanen")
+    SignCategory.EMERGENCY -> localizedText(language, "Urgence", "Emergency", "طوارئ", "Tuɣalin")
+    SignCategory.DAYS -> localizedText(language, "Jours", "Days", "أيام", "Ussan")
+    SignCategory.ALPHABET -> localizedText(language, "Alphabet", "Alphabet", "أبجدية", "Agemmay")
 }
 
 private fun matchTypeLabel(matchType: MatchType, language: String): String = when (matchType) {
-    MatchType.EXACT -> localizedText(language, "Correspondance exacte", "Exact match", "مطابقة تامة")
-    MatchType.SYNONYM -> localizedText(language, "Synonyme", "Synonym", "مرادف")
-    MatchType.COMPOUND_PHRASE -> localizedText(language, "Expression", "Phrase", "عبارة")
-    MatchType.FINGERSPELLED -> localizedText(language, "Dactylologie (A-Z)", "Fingerspelling (A-Z)", "تهجئة بالأصابع")
+    MatchType.EXACT -> localizedText(language, "Correspondance exacte", "Exact match", "مطابقة تامة", "Amṣada ummid")
+    MatchType.SYNONYM -> localizedText(language, "Synonyme", "Synonym", "مرادف", "Aknaw")
+    MatchType.COMPOUND_PHRASE -> localizedText(language, "Expression", "Phrase", "عبارة", "Tafyirt")
+    MatchType.NUMBER -> localizedText(language, "Nombre", "Number", "رقم", "Amḍan")
+    MatchType.FINGERSPELLED -> localizedText(language, "Dactylologie (A-Z)", "Fingerspelling (A-Z)", "تهجئة بالأصابع", "Tira s yiḍuḍan")
 }
 
 @Composable
@@ -1152,13 +1271,13 @@ fun LanguageChip(
                 RoundedCornerShape(20.dp)
             )
             .clickable { onSelect(code) }
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = 11.dp, vertical = 6.dp)
     ) {
         Text(
             text = text,
             color = Color.White,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-            fontSize = 14.sp
+            fontSize = 13.sp
         )
     }
 }
@@ -1377,13 +1496,15 @@ fun LiveWaveform(
                     language,
                     fr = "Micro indisponible — saisissez votre phrase ci-dessus",
                     en = "Speech unavailable — type your phrase above",
-                    ar = "الميكروفون غير متاح — اكتب عبارتك أعلاه"
+                    ar = "الميكروفون غير متاح — اكتب عبارتك أعلاه",
+                    kab = "Amikru ulac-it — aru tafyirt-ik s ufella"
                 )
                 else -> localizedText(
                     language,
                     fr = "Parlez ou tapez une phrase pour voir les signes",
                     en = "Speak or type a phrase to see the signs",
-                    ar = "تحدث أو اكتب عبارة لعرض الإشارات"
+                    ar = "تحدث أو اكتب عبارة لعرض الإشارات",
+                    kab = "Mmeslay neɣ aru tafyirt akken ad twaliḍ izamulen"
                 )
             },
             color = Color.White,

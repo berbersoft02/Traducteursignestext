@@ -161,6 +161,7 @@ object SignDictionary {
         SignWord("dix-huit", R.drawable.signe_dixhuit, "Le chiffre 18", SignCategory.NUMBERS),
         SignWord("dix-neuf", R.drawable.signe_dixneuf, "Le chiffre 19", SignCategory.NUMBERS),
         SignWord("vingt", R.drawable.signe_vingt, "Le chiffre 20", SignCategory.NUMBERS),
+        SignWord("trente", R.drawable.signe_trente, "Le chiffre 30", SignCategory.NUMBERS),
         SignWord("quarante", R.drawable.signe_quarante, "Le chiffre 40", SignCategory.NUMBERS),
         SignWord("cinquante", R.drawable.signe_cinquente, "Le chiffre 50", SignCategory.NUMBERS),
         SignWord("soixante", R.drawable.signe_soixante, "Le chiffre 60", SignCategory.NUMBERS),
@@ -213,6 +214,13 @@ object SignDictionary {
         SignWord("c'est bon", R.drawable.logo_app, "C'est bon", SignCategory.BASIC),
         SignWord("ça suffit", R.drawable.logo_app, "Ça suffit", SignCategory.BASIC),
         SignWord("ça ne fait rien", R.drawable.logo_app, "Ça ne fait rien en LSF", SignCategory.BASIC),
+        SignWord("quel âge as-tu", R.drawable.sign_howoldareu, "Demander l'âge", SignCategory.QUESTIONS),
+        SignWord("où habites-tu", R.drawable.sign_wheredoulive, "Demander le lieu d'habitation", SignCategory.QUESTIONS),
+        SignWord("enchanté", R.drawable.sign_welcome, "Enchanté de vous rencontrer", SignCategory.BASIC),
+        SignWord("pharmacie", R.drawable.logo_app, "Pharmacie en LSF", SignCategory.DAILY),
+        SignWord("restaurant", R.drawable.logo_app, "Restaurant en LSF", SignCategory.DAILY),
+        SignWord("taxi", R.drawable.logo_app, "Taxi en LSF", SignCategory.DAILY),
+        SignWord("téléphone", R.drawable.logo_app, "Téléphone en LSF", SignCategory.DAILY),
     )
 
     private fun stripDiacritics(input: String): String {
@@ -272,10 +280,10 @@ object SignDictionary {
                 "dimanche", "sunday", "الأحد" -> signWord.word == "dimanche"
 
                 // SALUTATIONS
-                "bonjour", "salut", "coucou", "hello", "hi", "good morning", "greetings",
+                "bonjour", "salut", "coucou", "hello", "hi", "good morning", "greetings", "azul",
                 "مرحبا", "أهلا", "السلام عليكم", "صباح الخير" -> signWord.word == "bonjour"
 
-                "au revoir", "bye", "goodbye", "see you", "ciao", "à plus", "a plus",
+                "au revoir", "bye", "goodbye", "see you", "ciao", "à plus", "a plus", "ar tufat",
                 "مع السلامة", "إلى اللقاء", "وداعا" -> signWord.word == "au revoir"
 
                 "bonsoir", "good evening", "مساء الخير" -> signWord.word == "bonsoir"
@@ -284,17 +292,19 @@ object SignDictionary {
                 "enchanté", "nice to meet you", "تشرفنا" -> signWord.word == "enchanté"
 
                 // POLITESSE
-                "merci", "thanks", "thank you", "شكرا", "أشكرك" -> signWord.word == "merci"
+                "merci", "thanks", "thank you", "tanemmirt", "شكرا", "أشكرك" -> signWord.word == "merci"
                 "de rien", "you're welcome", "no problem", "عفوا", "لا شكر على واجب" -> signWord.word == "de rien"
                 "pardon", "excuse me", "sorry", "عذرا", "آسف", "أعتذر" -> signWord.word == "pardon"
-                "désolé", "desole", "je suis désolé", "je suis desole", "i am sorry", "so sorry", "أنا آسف" -> signWord.word == "désolé"
-                "s'il te plait", "s'il te plaît", "s'il vous plait", "s'il vous plaît", "please", "من فضلك", "رجاء" -> signWord.word == "s'il te plait"
-                "oui", "yes", "yep", "yeah", "نعم", "أجل", "صحيح" -> signWord.word == "oui"
-                "non", "no", "nope", "لا", "كلا" -> signWord.word == "non"
+                "je suis désolé", "je suis desole", "i am sorry", "i'm sorry", "أنا آسف" -> signWord.word == "je suis désolé"
+                "désolé", "desole", "so sorry" -> signWord.word == "désolé"
+                "s'il te plait", "s'il te plaît", "s'il vous plait", "s'il vous plaît", "please", "ttxil-k", "ttxil-m", "من فضلك", "رجاء" -> signWord.word == "s'il te plait"
+                "oui", "yes", "yep", "yeah", "ih", "نعم", "أجل", "صحيح" -> signWord.word == "oui"
+                "non", "no", "nope", "ala", "لا", "كلا" -> signWord.word == "non"
                 "bravo", "congratulations", "well done", "أحسنت", "مبروك", "ممتاز" -> signWord.word == "bravo"
 
                 // QUESTIONS
-                "ça va", "ca va", "comment ça va", "comment ca va", "how are you", "how are you doing", "كيف حالك", "كيف الحال" -> signWord.word == "ça va"
+                "ça va", "ca va", "comment ça va", "comment ca va", "how are you", "how are you doing",
+                "amek tettiliḍ", "amek tettilid", "كيف حالك", "كيف الحال" -> signWord.word == "ça va"
                 "où", "where", "أين", "فين" -> signWord.word == "où"
                 "quand", "when", "متى" -> signWord.word == "quand"
                 "comment", "how", "كيف" -> signWord.word == "comment"
@@ -303,6 +313,8 @@ object SignDictionary {
                 "qui", "who", "من" -> signWord.word == "qui"
                 "quoi", "what", "ماذا", "شنو" -> signWord.word == "quoi"
                 "ton nom", "quel est ton nom", "what is your name", "ma ismouk", "ما اسمك", "اسمك ايه" -> signWord.word == "ton nom"
+                "quel âge as-tu", "quel age as-tu", "tu as quel âge", "tu as quel age", "how old are you", "كم عمرك" -> signWord.word == "quel âge as-tu"
+                "où habites-tu", "ou habites-tu", "tu habites où", "tu habites ou", "where do you live", "أين تسكن" -> signWord.word == "où habites-tu"
                 "quelle heure est-il", "what time is it", "time", "كم الساعة" -> signWord.word == "quelle heure est-il"
                 "qu'est-ce que tu fais", "what are you doing", "maza taf3al", "ماذا تفعل" -> signWord.word == "qu'est-ce que tu fais"
 
@@ -340,7 +352,7 @@ object SignDictionary {
                 "maison", "home", "house", "منزل", "بيت", "دار" -> signWord.word == "maison"
                 "école", "ecole", "school", "education", "مدرسة" -> signWord.word == "école"
                 "toilettes", "toilet", "wc", "bathroom", "restroom", "حمام", "مرحاض", "تواليت" -> signWord.word == "toilettes"
-                "urgence", "emergency", "help", "aide", "طوارئ", "نجدة", "مساعدة" -> signWord.word == "urgence"
+                "urgence", "emergency", "help", "aide", "au secours", "طوارئ", "نجدة", "مساعدة" -> signWord.word == "urgence"
                 "médecin", "medecin", "docteur", "doctor", "medic", "طبيب", "دكتور" -> signWord.word == "médecin"
                 "pharmacie", "pharmacy", "drugstore", "صيدلية" -> signWord.word == "pharmacie"
                 "restaurant", "bistrot", "diner", "مطعم" -> signWord.word == "restaurant"
@@ -372,6 +384,7 @@ object SignDictionary {
                 "18", "dix-huit", "eighteen" -> signWord.word == "dix-huit"
                 "19", "dix-neuf", "nineteen" -> signWord.word == "dix-neuf"
                 "20", "vingt", "twenty" -> signWord.word == "vingt"
+                "30", "trente", "thirty" -> signWord.word == "trente"
                 "40", "quarante", "forty" -> signWord.word == "quarante"
                 "50", "cinquante", "fifty" -> signWord.word == "cinquante"
                 "60", "soixante", "sixty" -> signWord.word == "soixante"
@@ -384,7 +397,8 @@ object SignDictionary {
                 "c'est bon", "it's good", "good", "okay", "fine", "jyyid", "jayyid", "bon", "tayyib", "جيد", "هذا جيد", "طيب", "تمام" -> signWord.word == "c'est bon"
                 "c'est dommage", "too bad", "what a pity", "pity", "shame", "lilasaf", "khasara", "للاسف", "خسارة", "يا للأسف" -> signWord.word == "c'est dommage"
                 "il n'y a plus", "there is no more", "no more", "finished", "gone", "empty", "ma baqa", "khalas", "intah", "ما بقى", "خلاص", "انتهى", "لم يعد يوجد" -> signWord.word == "il n'y a plus"
-                "je n'ai pas compris", "i don't understand", "i didn't understand", "lam afham", "ma fhemtech", "لم أفهم", "ما فهمت", "ما فهمتش" -> signWord.word == "je n'ai pas compris"
+                "je n'ai pas compris", "je ne comprends pas", "i don't understand", "i didn't understand",
+                "lam afham", "ma fhemtech", "ur fhimeɣ ara", "ur fhimeg ara", "لم أفهم", "ما فهمت", "ما فهمتش" -> signWord.word == "je n'ai pas compris"
                 "pas besoin", "no need", "unnecessary", "don't need", "la ahtaj", "mesh mehtaj", "mabghitch", "لا أحتاج", "لا داعي", "مش محتاج" -> signWord.word == "pas besoin"
                 "inutile", "useless", "pointless", "ghayr mofid", "fadi", "ghayr nafi3", "غير مفيد", "بلا فائدة", "فاضي" -> signWord.word == "inutile"
                 "c'est pas juste", "it's not fair", "unfair", "not fair", "laysa adl", "mesh adel", "hagrah", "ليس عدلا", "ظلم", "مش عدل" -> signWord.word == "c'est pas juste"
@@ -416,11 +430,13 @@ object SignDictionary {
     fun searchSigns(
         query: String = "",
         category: SignCategory? = null,
-        videoOnly: Boolean = false
+        videoOnly: Boolean = false,
+        allowedWords: Set<String>? = null
     ): List<SignWord> {
         val baseList = words.asSequence()
             .filter { category == null || it.category == category }
             .filter { !videoOnly || hasVideo(it.word) }
+            .filter { allowedWords == null || it.word in allowedWords }
             .distinctBy { it.word }
             .toList()
 
@@ -429,7 +445,9 @@ object SignDictionary {
 
         val normalizedQuery = stripDiacritics(trimmed.lowercase(Locale.ROOT))
         val synonymMatch = findSignByWord(trimmed)?.takeIf { match ->
-            (category == null || match.category == category) && (!videoOnly || hasVideo(match.word))
+            (category == null || match.category == category) &&
+                (!videoOnly || hasVideo(match.word)) &&
+                (allowedWords == null || match.word in allowedWords)
         }
 
         val textMatches = baseList.filter { sign ->
