@@ -238,4 +238,44 @@ class VoiceToSignControllerTest {
         controller.toggleFavoriteSign("bonjour")
         assertEquals(listOf("merci"), controller.uiState.dictionaryResults.map { it.word })
     }
+
+    @Test
+    fun testQuizLifecycleInController() {
+        val controller = VoiceToSignController(
+            initialLanguage = "fr",
+            initialFavorites = setOf("bonjour", "merci")
+        )
+        controller.openDictionary()
+        controller.toggleFavoritesOnlyFilter()
+
+        val started = controller.startQuiz(maxQuestions = 2, random = kotlin.random.Random(5))
+        assertTrue(started)
+        assertFalse(controller.uiState.isDictionaryOpen)
+        assertNotNull(controller.uiState.quizState)
+        assertEquals(2, controller.uiState.quizState?.totalQuestions)
+
+        val firstTarget = controller.uiState.quizState!!.currentQuestion!!.targetSign.word
+        controller.answerQuiz(firstTarget)
+        assertEquals(1, controller.uiState.quizState?.score)
+
+        controller.nextQuizQuestion()
+        val secondTarget = controller.uiState.quizState!!.currentQuestion!!.targetSign.word
+        controller.answerQuiz(secondTarget)
+        controller.nextQuizQuestion()
+        assertTrue(controller.uiState.quizState!!.isCompleted)
+        assertEquals(100f, controller.uiState.quizState!!.accuracyPercentage, 0.01f)
+
+        controller.restartQuiz(random = kotlin.random.Random(6))
+        assertFalse(controller.uiState.quizState!!.isCompleted)
+        assertEquals(0, controller.uiState.quizState!!.score)
+
+        controller.closeQuiz()
+        assertNull(controller.uiState.quizState)
+
+        // Starting a favorites-only quiz with no favorites sets a localized error and returns false
+        val emptyController = VoiceToSignController(initialLanguage = "en")
+        assertFalse(emptyController.startQuiz(favoritesOnly = true))
+        assertNull(emptyController.uiState.quizState)
+        assertNotNull(emptyController.uiState.errorMessage)
+    }
 }

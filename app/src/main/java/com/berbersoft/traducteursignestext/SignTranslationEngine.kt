@@ -226,10 +226,11 @@ object SignTranslationEngine {
             .trim()
 
         if (filterPunctuation) {
-            // Keep apostrophes within words like "c'est", "d'accord", "s'il", but remove isolated ones
+            // Keep apostrophes within words like "c'est", "d'accord", "s'il", and intra-word hyphens like "dix-sept", "ttxil-k"
             cleaned = cleaned.replace(Regex("(?<=\\s|^)'|'(?=\\s|$)"), "")
-            // Replace commas, question marks, exclamation marks with spaces
-            cleaned = cleaned.replace(Regex("[.,;:!?¿¡\"_\\(\\)\\[\\]{}…/\\\\*#@+\\-=~`]"), " ")
+            cleaned = cleaned.replace(Regex("(?<![\\p{L}\\p{N}])-+|-+(?![\\p{L}\\p{N}])"), " ")
+            // Replace commas, question marks, exclamation marks, and other punctuation with spaces
+            cleaned = cleaned.replace(Regex("[.,;:!?¿¡\"_\\(\\)\\[\\]{}…/\\\\*#@+=~`]"), " ")
         }
 
         // Collapse multiple whitespaces
@@ -312,7 +313,7 @@ object SignTranslationEngine {
 
     private val FRENCH_ELISION_PREFIXES = listOf("qu'", "l'", "d'", "j'", "m'", "t'", "s'")
 
-    private fun findSingleWordSign(word: String): Pair<SignWord, MatchType>? {
+    private fun lookupExactOrElided(word: String): Pair<SignWord, MatchType>? {
         val directSign = SignDictionary.findSignByWord(word)
         if (directSign != null) {
             val matchType = if (word.equals(directSign.word, ignoreCase = true)) {
@@ -332,6 +333,19 @@ object SignTranslationEngine {
                         return strippedSign to MatchType.SYNONYM
                     }
                 }
+            }
+        }
+        return null
+    }
+
+    private fun findSingleWordSign(word: String): Pair<SignWord, MatchType>? {
+        lookupExactOrElided(word)?.let { return it }
+
+        // Regular plural singularization fallback (e.g. "enfants" -> "enfant", "doctors" -> "médecin")
+        if (word.length > 3 && word.endsWith('s') && !word.endsWith("ss") && !word.endsWith("us")) {
+            val singular = word.dropLast(1)
+            lookupExactOrElided(singular)?.let { (sign, _) ->
+                return sign to MatchType.SYNONYM
             }
         }
         return null
