@@ -22,6 +22,7 @@ data class VoiceToSignUiState(
     val favoritesOnlyFilter: Boolean = false,
     val favoriteSigns: Set<String> = emptySet(),
     val dictionaryResults: List<SignWord> = SignDictionary.searchSigns(),
+    val quizState: SignQuizState? = null,
     val errorMessage: String? = null
 ) {
     val hasSequence: Boolean get() = totalTokens > 0
@@ -162,6 +163,55 @@ class VoiceToSignController(
 
     fun closeDictionary() {
         uiState = uiState.copy(isDictionaryOpen = false)
+    }
+
+    fun startQuiz(
+        category: SignCategory? = uiState.selectedCategory,
+        videoOnly: Boolean = uiState.videoOnlyFilter,
+        favoritesOnly: Boolean = uiState.favoritesOnlyFilter,
+        maxQuestions: Int = SignQuizEngine.DEFAULT_QUESTION_COUNT,
+        random: kotlin.random.Random = kotlin.random.Random.Default
+    ): Boolean {
+        val quiz = SignQuizEngine.createQuiz(
+            category = category,
+            videoOnly = videoOnly,
+            favoritesOnly = favoritesOnly,
+            allowedWords = if (favoritesOnly) uiState.favoriteSigns else null,
+            maxQuestions = maxQuestions,
+            random = random
+        )
+        if (quiz == null) {
+            uiState = uiState.copy(
+                errorMessage = noQuizSignsMessage(uiState.selectedLanguage)
+            )
+            return false
+        }
+        pause()
+        uiState = uiState.copy(
+            isDictionaryOpen = false,
+            quizState = quiz,
+            errorMessage = null
+        )
+        return true
+    }
+
+    fun answerQuiz(selectedWord: String) {
+        val current = uiState.quizState ?: return
+        uiState = uiState.copy(quizState = SignQuizEngine.submitAnswer(current, selectedWord))
+    }
+
+    fun nextQuizQuestion() {
+        val current = uiState.quizState ?: return
+        uiState = uiState.copy(quizState = SignQuizEngine.nextQuestion(current))
+    }
+
+    fun restartQuiz(random: kotlin.random.Random = kotlin.random.Random.Default) {
+        val current = uiState.quizState ?: return
+        uiState = uiState.copy(quizState = SignQuizEngine.restart(current, random))
+    }
+
+    fun closeQuiz() {
+        uiState = uiState.copy(quizState = null)
     }
 
     fun setDictionaryQuery(query: String) {
@@ -432,6 +482,13 @@ class VoiceToSignController(
             "ar" -> "لم يتم العثور على إشارة لـ \"$query\""
             "kab" -> "Ulac azamul i \"$query\""
             else -> "Aucun signe trouvé pour « $query »"
+        }
+
+        private fun noQuizSignsMessage(language: String): String = when (language) {
+            "en" -> "No signs match the current filters for a quiz"
+            "ar" -> "لا توجد إشارات مطابقة للفلاتر الحالية للاختبار"
+            "kab" -> "Ulac izamulen i yilemẓiyen-a n ukayad"
+            else -> "Aucun signe disponible avec ces filtres pour lancer un quiz"
         }
     }
 }

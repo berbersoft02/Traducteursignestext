@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicNone
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Replay
@@ -85,6 +87,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -248,7 +251,12 @@ class VoiceToSignActivity : ComponentActivity() {
                         onToggleFavoriteSign = { word -> syncState { controller.toggleFavoriteSign(word) } },
                         onSelectDictionarySign = { sign -> syncState { controller.selectDictionarySign(sign) } },
                         onSelectQuickPhrase = { phrase -> syncState { controller.selectFromHistory(phrase) } },
-                        onClearHistory = { syncState { controller.clearHistory() } }
+                        onClearHistory = { syncState { controller.clearHistory() } },
+                        onStartQuiz = { syncState { controller.startQuiz() } },
+                        onAnswerQuiz = { word -> syncState { controller.answerQuiz(word) } },
+                        onNextQuizQuestion = { syncState { controller.nextQuizQuestion() } },
+                        onRestartQuiz = { syncState { controller.restartQuiz() } },
+                        onCloseQuiz = { syncState { controller.closeQuiz() } }
                     )
                 }
             }
@@ -429,7 +437,12 @@ fun VoiceToSignScreen(
     onToggleFavoriteSign: (String) -> Unit = {},
     onSelectDictionarySign: (SignWord) -> Unit = {},
     onSelectQuickPhrase: (String) -> Unit = {},
-    onClearHistory: () -> Unit = {}
+    onClearHistory: () -> Unit = {},
+    onStartQuiz: () -> Unit = {},
+    onAnswerQuiz: (String) -> Unit = {},
+    onNextQuizQuestion: () -> Unit = {},
+    onRestartQuiz: () -> Unit = {},
+    onCloseQuiz: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val currentTheme = ThemeHelper.getTheme(context)
@@ -691,7 +704,7 @@ fun VoiceToSignScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             if (SignDictionary.isVideoWord(currentWord.word)) {
-                                VideoPlayer(currentWord)
+                                VideoPlayer(currentWord, speed = playerState.speed)
                             } else {
                                 Image(
                                     painter = painterResource(id = currentWord.imageRes),
@@ -888,7 +901,19 @@ fun VoiceToSignScreen(
                 onToggleFavoritesOnly = onToggleFavoritesOnly,
                 onToggleFavoriteSign = onToggleFavoriteSign,
                 onSelectSign = onSelectDictionarySign,
+                onStartQuiz = onStartQuiz,
                 onDismiss = onCloseDictionary
+            )
+        }
+
+        uiState.quizState?.let { quizState ->
+            SignQuizSheet(
+                language = uiState.selectedLanguage,
+                quizState = quizState,
+                onSelectOption = onAnswerQuiz,
+                onNextQuestion = onNextQuizQuestion,
+                onRestart = onRestartQuiz,
+                onDismiss = onCloseQuiz
             )
         }
     }
@@ -910,6 +935,7 @@ private fun SignDictionarySheet(
     onToggleFavoritesOnly: () -> Unit,
     onToggleFavoriteSign: (String) -> Unit,
     onSelectSign: (SignWord) -> Unit,
+    onStartQuiz: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -940,8 +966,34 @@ private fun SignDictionarySheet(
                     ),
                     color = Color.White,
                     fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
                 )
+                if (signs.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF1E88E5))
+                            .clickable { onStartQuiz() }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Quiz,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = localizedText(language, "Quiz", "Quiz", "اختبار", "Akayad"),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
                 IconButton(onClick = onDismiss) {
                     Icon(
                         imageVector = Icons.Default.Close,
@@ -1358,11 +1410,349 @@ fun VoiceToSignContent(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VideoPlayer(signWord: SignWord) {
+private fun SignQuizSheet(
+    language: String,
+    quizState: SignQuizState,
+    onSelectOption: (String) -> Unit,
+    onNextQuestion: () -> Unit,
+    onRestart: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color(0xFF141B3A),
+        contentColor = Color.White
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(560.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = localizedText(
+                        language,
+                        fr = "Quiz LSF",
+                        en = "Sign Quiz",
+                        ar = "اختبار الإشارات",
+                        kab = "Akayad LSF"
+                    ),
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF1E88E5).copy(alpha = 0.3f))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "${quizState.score}/${quizState.totalQuestions}",
+                            color = Color(0xFF90CAF9),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (quizState.streak > 0) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFFFA000).copy(alpha = 0.25f))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "x${quizState.streak}",
+                                color = Color(0xFFFFD54F),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = localizedText(language, "Fermer", "Close", "إغلاق", "Mdel"),
+                            tint = Color.White
+                        )
+                    }
+                }
+            }
+
+            if (quizState.isCompleted) {
+                val accuracy = quizState.accuracyPercentage.toInt()
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = localizedText(
+                            language,
+                            fr = "Quiz terminé !",
+                            en = "Quiz complete!",
+                            ar = "اكتمل الاختبار!",
+                            kab = "Yekfa ukayad!"
+                        ),
+                        color = Color.White,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "${quizState.score} / ${quizState.totalQuestions} ($accuracy%)",
+                        color = Color(0xFF80CBC4),
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = localizedText(
+                            language,
+                            fr = "Meilleure série : ${quizState.bestStreak}",
+                            en = "Best streak: ${quizState.bestStreak}",
+                            ar = "أفضل سلسلة: ${quizState.bestStreak}",
+                            kab = "Amazrar igerrzen: ${quizState.bestStreak}"
+                        ),
+                        color = Color(0xFFFFD54F),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(modifier = Modifier.height(28.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.12f))
+                                .clickable { onDismiss() }
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = localizedText(language, "Fermer", "Close", "إغلاق", "Mdel"),
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF2196F3))
+                                .clickable { onRestart() }
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = localizedText(language, "Rejouer", "Play again", "إعادة", "Ales"),
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            } else {
+                val question = quizState.currentQuestion ?: return@Column
+                val target = question.targetSign
+                val progress = (quizState.currentIndex + 1).toFloat() / quizState.totalQuestions.coerceAtLeast(1).toFloat()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = localizedText(
+                            language,
+                            fr = "Question ${quizState.currentIndex + 1} / ${quizState.totalQuestions}",
+                            en = "Question ${quizState.currentIndex + 1} / ${quizState.totalQuestions}",
+                            ar = "السؤال ${quizState.currentIndex + 1} / ${quizState.totalQuestions}",
+                            kab = "Asteqsi ${quizState.currentIndex + 1} / ${quizState.totalQuestions}"
+                        ),
+                        color = Color(0xFF90CAF9),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = categoryLabel(target.category, language),
+                        color = Color.White.copy(alpha = 0.7f),
+                        fontSize = 12.sp
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                    color = Color(0xFF64B5F6),
+                    trackColor = Color.White.copy(alpha = 0.15f)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.Black.copy(alpha = 0.3f))
+                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (SignDictionary.isVideoWord(target.word)) {
+                        VideoPlayer(target)
+                    } else {
+                        Image(
+                            painter = painterResource(id = target.imageRes),
+                            contentDescription = target.description,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(12.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = if (quizState.isCurrentAnswered) {
+                        target.description
+                    } else {
+                        localizedText(
+                            language,
+                            fr = "Quel est ce signe ?",
+                            en = "What is this sign?",
+                            ar = "ما هذه الإشارة؟",
+                            kab = "D acu-t uzamul-a?"
+                        )
+                    },
+                    color = Color.White.copy(alpha = 0.9f),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    question.options.chunked(2).forEach { rowOptions ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            rowOptions.forEach { option ->
+                                val isSelected = quizState.selectedOptionWord == option.word
+                                val isTarget = option.word == target.word
+                                val bgColor = when {
+                                    !quizState.isCurrentAnswered -> Color.White.copy(alpha = 0.09f)
+                                    isTarget -> Color(0xFF2E7D32)
+                                    isSelected -> Color(0xFFC62828)
+                                    else -> Color.White.copy(alpha = 0.05f)
+                                }
+                                val borderColor = when {
+                                    !quizState.isCurrentAnswered -> Color.White.copy(alpha = 0.2f)
+                                    isTarget -> Color(0xFF81C784)
+                                    isSelected -> Color(0xFFE57373)
+                                    else -> Color.White.copy(alpha = 0.1f)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(bgColor)
+                                        .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+                                        .clickable(enabled = !quizState.isCurrentAnswered) {
+                                            onSelectOption(option.word)
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = option.word.replaceFirstChar { it.uppercase() },
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (quizState.isCurrentAnswered && isTarget) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (quizState.isCurrentAnswered) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF2196F3))
+                            .clickable { onNextQuestion() }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (quizState.hasNextQuestion) {
+                                localizedText(language, "Question suivante", "Next question", "السؤال التالي", "Asteqsi d-iteddun")
+                            } else {
+                                localizedText(language, "Voir le résultat", "See results", "عرض النتيجة", "Wali agmuḍ")
+                            },
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun VideoPlayer(signWord: SignWord, speed: Float = 1.0f) {
     val context = LocalContext.current
     val videoFileName = SignDictionary.getVideoFileName(signWord.word)
     val videoUri = Uri.parse("android.resource://${context.packageName}/raw/$videoFileName")
+    var mediaPlayerRef by remember(signWord.word) { mutableStateOf<android.media.MediaPlayer?>(null) }
+
+    LaunchedEffect(speed, mediaPlayerRef) {
+        val mp = mediaPlayerRef ?: return@LaunchedEffect
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                if (mp.isPlaying) {
+                    mp.playbackParams = mp.playbackParams.setSpeed(speed)
+                }
+            } catch (_: Exception) {
+                // Ignore unsupported playback speed changes on older/custom devices
+            }
+        }
+    }
 
     key(signWord.word) {
         AndroidView(
@@ -1371,6 +1761,13 @@ fun VideoPlayer(signWord: SignWord) {
                     setOnErrorListener { _, _, _ -> true }
                     setOnPreparedListener { mp ->
                         mp.isLooping = true
+                        mediaPlayerRef = mp
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && speed != 1.0f) {
+                            try {
+                                mp.playbackParams = mp.playbackParams.setSpeed(speed)
+                            } catch (_: Exception) {
+                            }
+                        }
                         start()
                     }
                     tag = videoUri.toString()

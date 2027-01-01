@@ -303,4 +303,42 @@ class SignTranslationEngineTest {
         assertFalse(disabled.isSuccessful)
         assertEquals(listOf("42"), disabled.unmatchedWords)
     }
+
+    @Test
+    fun testHyphenatedExpressionsAndKabyleQuickPhrasesPreserveMatch() {
+        val whatDoing = SignTranslationEngine.translateSentence("Qu'est-ce que tu fais ?")
+        assertEquals(1, whatDoing.tokens.size)
+        assertEquals("qu'est-ce que tu fais", whatDoing.tokens.first().signWord.word)
+        assertEquals(MatchType.COMPOUND_PHRASE, whatDoing.tokens.first().matchType)
+
+        val howOld = SignTranslationEngine.translateSentence("Quel âge as-tu ?")
+        assertEquals(1, howOld.tokens.size)
+        assertEquals("quel âge as-tu", howOld.tokens.first().signWord.word)
+
+        val whereLive = SignTranslationEngine.translateSentence("Où habites-tu ?")
+        assertEquals(1, whereLive.tokens.size)
+        assertEquals("où habites-tu", whereLive.tokens.first().signWord.word)
+
+        val seventeen = SignTranslationEngine.translateSentence("dix-sept")
+        assertEquals(1, seventeen.tokens.size)
+        assertEquals("dix-sept", seventeen.tokens.first().signWord.word)
+
+        // Built-in Kabyle quick phrase "Ttxil-k" must resolve to "s'il te plait" instead of fingerspelling
+        val kabPlease = SignTranslationEngine.translateSentence("Ttxil-k")
+        assertEquals(1, kabPlease.tokens.size)
+        assertEquals("s'il te plait", kabPlease.tokens.first().signWord.word)
+        assertFalse(kabPlease.hasFingerspelling)
+
+        // Standalone hyphens between words still normalize cleanly as separators
+        assertEquals("bonjour merci", SignTranslationEngine.normalize("Bonjour - merci !"))
+    }
+
+    @Test
+    fun testRegularPluralFallbackAvoidsFingerspelling() {
+        val result = SignTranslationEngine.translateSentence("enfants hommes maisons")
+        assertTrue(result.isSuccessful)
+        assertFalse(result.hasFingerspelling)
+        assertEquals(listOf("enfant", "homme", "maison"), result.tokens.map { it.signWord.word })
+        assertTrue(result.tokens.all { it.matchType == MatchType.SYNONYM })
+    }
 }
